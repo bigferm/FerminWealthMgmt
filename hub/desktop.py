@@ -5,6 +5,8 @@ native window (Microsoft Edge WebView2 through pywebview), with no browser aroun
 
 If pywebview can't load, it falls back to an Edge "app" window, which also has no tabs or address bar.
 """
+import faulthandler
+import logging
 import os
 import socket
 import subprocess
@@ -17,13 +19,22 @@ ROOT = Path(__file__).resolve().parent.parent
 TITLE = "Fermin Terminal"
 
 
+log = logging.getLogger("desktop")
+_logfile = None
+
+
 def _quiet_console():
     # pythonw has no console: send output to a log file so problems can be diagnosed
+    global _logfile
+    (ROOT / "data").mkdir(exist_ok=True)
+    _logfile = open(ROOT / "data" / "desktop.log", "a", buffering=1, encoding="utf-8")
     if sys.stdout is None or sys.stderr is None:
-        (ROOT / "data").mkdir(exist_ok=True)
-        log = open(ROOT / "data" / "desktop.log", "a", buffering=1, encoding="utf-8")
-        sys.stdout = sys.stdout or log
-        sys.stderr = sys.stderr or log
+        sys.stdout = sys.stdout or _logfile
+        sys.stderr = sys.stderr or _logfile
+    logging.basicConfig(level=logging.INFO, stream=_logfile, format="%(asctime)s %(levelname)s %(name)s: %(message)s", force=True)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    # if anything hangs, write every thread's stack to the log after 40 s
+    faulthandler.dump_traceback_later(40, repeat=False, file=_logfile)
 
 
 def _is_hub(port: int) -> bool:
@@ -51,16 +62,17 @@ def _free_port() -> int:
 
 
 class Bridge:
-    """Functions the page can call through window.pywebview.api."""
+    """Functions the page can call through window.pywebview.api.
+    Attributes start with _ so pywebview doesn't try to expose (and walk) them."""
 
     def __init__(self):
-        self.window = None
-        self.restart = False
+        self._window = None
+        self._restart = False
 
     def restart_app(self):
-        self.restart = True
-        if self.window:
-            self.window.destroy()
+        self._restart = True
+        if self._window:
+            self._window.destroy()
 
 
 def _edge() -> str | None:
@@ -72,46 +84,77 @@ def _edge() -> str | None:
     return None
 
 
+def _edge_window(url: str) -> None:
+    edge = _edge()
+    if not edge:
+        import webbrowser
+        log.info("no Edge found, opening the default browser")
+        webbrowser.open(url)
+        while True:
+            time.sleep(3600)
+    log.info("opening Edge app window")
+    subprocess.run([edge, f"--app={url}", f"--user-data-dir={ROOT / 'data' / 'edge-app'}",
+                    "--window-size=1480,920", "--no-first-run"])
+
+
 def main():
     _quiet_console()
+    log.info("---- launching Fermin Terminal (python %s, %s)", sys.version.split()[0], sys.executable)
     os.chdir(ROOT)
     from . import config
     from .app import app
 
     port, server = config.PORT, None
-    if not _is_hub(port):
+    if _is_hub(port):
+        log.info("hub already running on port %s, reusing it", port)
+    else:
         if not _port_free(port):
             port = _free_port()
         import uvicorn
+        log.info("starting hub on port %s", port)
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", log_config=None))
         threading.Thread(target=server.run, daemon=True).start()
         for _ in range(150):
             if _is_hub(port):
                 break
             time.sleep(0.2)
+        log.info("hub is up")
     url = f"http://127.0.0.1:{port}/"
 
     bridge = Bridge()
-    try:
-        import webview
-        bridge.window = webview.create_window(TITLE, url, js_api=bridge, width=1480, height=920, min_size=(1100, 700),
-                                              background_color="#03040B", text_select=True)
-        webview.start(icon=str(ROOT / "web" / "icon.png"), storage_path=str(ROOT / "data" / "webview"), private_mode=False)
-    except Exception as exc:  # no WebView2/pywebview: use an Edge app window instead
-        print(f"pywebview unavailable ({exc}); using Edge app window", file=sys.stderr)
-        edge = _edge()
-        if not edge:
-            import webbrowser
-            webbrowser.open(url)
-            while True:
-                time.sleep(3600)
-        subprocess.run([edge, f"--app={url}", f"--user-data-dir={ROOT / 'data' / 'edge-app'}",
-                        "--window-size=1480,920", "--no-first-run"])
+    use_edge = "--edge" in sys.argv or os.environ.get("HUB_WINDOW") == "edge"
+    if not use_edge:
+        try:
+            import webview
+            log.info("opening native window (pywebview %s)", getattr(webview, "__version__", "?"))
+            win = webview.create_window(TITLE, url, js_api=bridge, width=1480, height=920, min_size=(1100, 700),
+                                        background_color="#03040B", text_select=True)
+            bridge._window = win
+            shown = threading.Event()
+            win.events.shown += lambda: (shown.set(), log.info("window shown"))
+
+            def watchdog():
+                # if the native window hasn't appeared in 20 s, open the Edge app window instead
+                if not shown.wait(20):
+                    log.warning("native window didn't appear within 20 s, falling back to Edge")
+                    faulthandler.dump_traceback(file=_logfile)
+                    _edge_window(url)
+                    os._exit(0)
+            threading.Thread(target=watchdog, daemon=True).start()
+            # Windows needs a real .ico here: a PNG crashes pywebview's WinForms backend on its UI thread
+            icon = ROOT / "web" / ("icon.ico" if os.name == "nt" else "icon.png")
+            webview.start(icon=str(icon), storage_path=str(ROOT / "data" / "webview"), private_mode=False)
+            log.info("window closed")
+        except Exception:
+            log.exception("native window failed, falling back to Edge")
+            use_edge = True
+    if use_edge:
+        _edge_window(url)
 
     if server:
         server.should_exit = True
         time.sleep(1)
-    if bridge.restart:
+    if bridge._restart:
         flags = 0x00000008 if os.name == "nt" else 0  # DETACHED_PROCESS
         subprocess.Popen([sys.executable, "-m", "hub.desktop"], cwd=ROOT, creationflags=flags, close_fds=True)
     os._exit(0)
