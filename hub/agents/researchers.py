@@ -143,8 +143,10 @@ SAMPLE_TITLES = [t for a in AGENTS.values() for t, _ in a.demo_notes()]
 
 def status() -> list[dict]:
     runs = db.runs()
+    # without Claude credentials (and outside demo) nothing can run, so say that up front
+    unready = config.MODE != "demo" and not llm.has_credentials()
     return [{"key": a.key, "label": a.label, "description": a.description,
              "interval_min": config.AGENT_INTERVALS.get(a.key),
              "last_run": runs.get(a.key, {}).get("last_run"),
-             "status": runs.get(a.key, {}).get("status", "never run"),
+             "status": "needs setup" if unready else runs.get(a.key, {}).get("status", "never run"),
              "message": runs.get(a.key, {}).get("message", "")} for a in AGENTS.values()]
