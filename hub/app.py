@@ -4,7 +4,10 @@ import threading
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+import hashlib
+import os
+
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
@@ -14,6 +17,7 @@ from .market import news, quotes
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 WEB = config.ROOT / "web"
+RUNNING_VERSION = updater.code_version()  # the code this server process was started with
 
 
 @asynccontextmanager
@@ -49,7 +53,10 @@ async def local_only(request: Request, call_next):
         return JSONResponse({"detail": "forbidden host"}, status_code=403)
     if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-hub") != "1":
         return JSONResponse({"detail": "missing X-Hub header"}, status_code=403)
-    return await call_next(request)
+    response = await call_next(request)
+    if request.url.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-cache"  # always revalidate, so an update shows at once
+    return response
 
 
 def _changed():
@@ -163,6 +170,19 @@ def api_insider(force: bool = False):
 @app.get("/api/update")
 def api_update_status(force: bool = False):
     return updater.status(force)
+
+
+@app.get("/api/version")
+def api_version():
+    on_disk = updater.code_version()
+    return {"running": RUNNING_VERSION, "on_disk": on_disk, "stale": on_disk != RUNNING_VERSION}
+
+
+@app.post("/api/shutdown")
+def api_shutdown():
+    """Lets a newer copy of the app replace this server (it only ever listens on this computer)."""
+    threading.Timer(0.4, lambda: os._exit(0)).start()
+    return {"ok": True}
 
 
 @app.post("/api/update")
@@ -305,9 +325,21 @@ def api_disconnect(source: str):
 app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 
+def _asset_stamp() -> str:
+    h = hashlib.sha1()
+    for p in sorted(WEB.glob("*.*")):
+        h.update(f"{p.name}{p.stat().st_mtime_ns}{p.stat().st_size}".encode())
+    return h.hexdigest()[:10]
+
+
 @app.get("/")
 def index():
-    return FileResponse(WEB / "index.html")
+    # stamp every script and stylesheet so the app window never runs a cached copy after an update
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    stamp = _asset_stamp()
+    for ext in (".js", ".css"):
+        html = html.replace(ext + '"', f'{ext}?v={stamp}"')
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
 def main():

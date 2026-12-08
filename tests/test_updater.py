@@ -36,3 +36,15 @@ def test_update_check_and_pull(tmp_path, monkeypatch):
 def test_not_a_checkout(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "ROOT", tmp_path)
     assert updater.status(force=True)["supported"] is False
+
+
+def test_version_endpoint_and_stamped_assets():
+    from fastapi.testclient import TestClient
+    from hub.app import app
+    c = TestClient(app)
+    v = c.get("/api/version").json()
+    assert v["running"] and v["stale"] is False
+    r = c.get("/")
+    assert "app.js?v=" in r.text and "styles.css?v=" in r.text and r.headers["cache-control"] == "no-store"
+    assert c.get("/static/app.js").headers["cache-control"] == "no-cache"
+    assert c.post("/api/shutdown").status_code == 403  # needs the X-Hub header like every write

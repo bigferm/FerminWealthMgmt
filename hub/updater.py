@@ -36,6 +36,15 @@ def git(*args: str, timeout: int = 60) -> str:
     return r.stdout.strip()
 
 
+def code_version() -> str:
+    """The commit the code on disk is at (short hash), or a stamp of the web files without git."""
+    try:
+        return git("rev-parse", "--short", "HEAD", timeout=10)
+    except Exception:
+        web = config.ROOT / "web"
+        return "files-" + hashlib.sha1("".join(f"{p.name}{p.stat().st_mtime_ns}" for p in sorted(web.glob("*.*"))).encode()).hexdigest()[:7]
+
+
 def _req_hash() -> str:
     h = hashlib.sha1()
     for name in ("requirements.txt", "requirements-desktop.txt"):
