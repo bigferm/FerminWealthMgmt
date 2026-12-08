@@ -2,7 +2,7 @@
 const Charts = (() => {
   const NS = "http://www.w3.org/2000/svg";
   const el = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
-  const PALETTE = ["#ffb224", "#5aa9ff", "#2bd486", "#a78bfa", "#ff7ab6", "#4fd1c5", "#f6e05e", "#ff8a4c"];
+  const PALETTE = ["#e8b85a", "#8fb3ff", "#7fd8b0", "#ff8a6b", "#efe3c8", "#5f8fd6", "#d9a0c0", "#b5ab98"];
 
   function line(container, points, { height = 220, color, fill = true, yFormat = v => v.toFixed(0) } = {}) {
     container.innerHTML = "";
@@ -10,7 +10,7 @@ const Charts = (() => {
     const w = container.clientWidth || 600, h = height, pad = { l: 8, r: 56, t: 10, b: 20 };
     const ys = points.map(p => p.y), min = Math.min(...ys), max = Math.max(...ys), span = max - min || 1;
     const up = ys[ys.length - 1] >= ys[0];
-    const c = color || (up ? "#2bd486" : "#ff5468");
+    const c = color || (up ? "#7fd8b0" : "#ff8a6b");
     const x = i => pad.l + (i / Math.max(points.length - 1, 1)) * (w - pad.l - pad.r);
     const y = v => pad.t + (1 - (v - min) / span) * (h - pad.t - pad.b);
     const svg = el("svg", { width: w, height: h, viewBox: `0 0 ${w} ${h}` });
@@ -20,7 +20,7 @@ const Charts = (() => {
     defs.append(grad); svg.append(defs);
     for (let i = 0; i <= 3; i++) {
       const v = min + (span * i) / 3, yy = y(v);
-      svg.append(el("line", { x1: pad.l, x2: w - pad.r, y1: yy, y2: yy, stroke: "#1d252f", "stroke-dasharray": "2 4" }));
+      svg.append(el("line", { x1: pad.l, x2: w - pad.r, y1: yy, y2: yy, stroke: "rgba(250,243,228,.14)", "stroke-dasharray": "2 4" }));
       const t = el("text", { x: w - pad.r + 6, y: yy + 3 }); t.textContent = yFormat(v); svg.append(t);
     }
     const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.y).toFixed(1)}`).join("");
@@ -30,9 +30,9 @@ const Charts = (() => {
       const t = el("text", { x: Math.min(Math.max(x(i) - 24, 0), w - pad.r - 50), y: h - 4 }); t.textContent = points[i].x; svg.append(t);
     });
     // hover crosshair
-    const cross = el("line", { y1: pad.t, y2: h - pad.b, stroke: "#4b5664", visibility: "hidden" });
+    const cross = el("line", { y1: pad.t, y2: h - pad.b, stroke: "rgba(250,243,228,.4)", visibility: "hidden" });
     const dot = el("circle", { r: 3.5, fill: c, visibility: "hidden" });
-    const tip = el("text", { x: pad.l + 4, y: pad.t + 10, visibility: "hidden" }); tip.style.fill = "#d8dee6";
+    const tip = el("text", { x: pad.l + 4, y: pad.t + 10, visibility: "hidden" }); tip.style.fill = "#f6efe1";
     svg.append(cross, dot, tip);
     svg.addEventListener("mousemove", e => {
       const r = svg.getBoundingClientRect(), i = Math.round(((e.clientX - r.left - pad.l) / (w - pad.l - pad.r)) * (points.length - 1));
@@ -58,11 +58,11 @@ const Charts = (() => {
       off += len;
     });
     const t = el("text", { x: size / 2, y: size / 2 + 5, "text-anchor": "middle" }); t.textContent = center;
-    t.style.cssText = "fill:#d8dee6;font:600 14px var(--mono)"; svg.append(t);
+    t.style.cssText = "fill:#f6efe1;font:600 14px var(--mono)"; svg.append(t);
     container.append(svg);
   }
 
-  function bars(container, rows, { height = 160, color = "#ffb224" } = {}) {
+  function bars(container, rows, { height = 160, color = "#e8b85a" } = {}) {
     container.innerHTML = "";
     if (!rows.length) { container.innerHTML = '<div class="empty">No data</div>'; return; }
     const w = container.clientWidth || 400, max = Math.max(...rows.map(r => Math.abs(r.value))) || 1, bw = w / rows.length;

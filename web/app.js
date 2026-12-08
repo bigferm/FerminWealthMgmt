@@ -23,7 +23,7 @@ const VIEW_ORDER = ["nexus", "overview", "portfolio", "markets", "screener", "ne
 const vhead = (title, sub = "") => `<header class="vh"><span class="vh-n num">${String(VIEW_ORDER.indexOf(state.view) + 1).padStart(2, "0")}</span>
   <h1 aria-label="${esc(title)}">${(() => { let i = 0; return title.split(" ").map(w => `<span class="w" aria-hidden="true">${[...w].map(c => `<span style="--c:${i++}">${esc(c)}</span>`).join("")}</span>`).join(" "); })()}</h1>
   ${sub ? `<p class="vh-sub">${sub}</p>` : ""}</header>`;
-const AGENT_COLORS = { investing: "#5aa9ff", hustle: "#2bd486", brief: "#ffb224" };
+const AGENT_COLORS = { investing: "#8fb3ff", hustle: "#7fd8b0", brief: "#e8b85a" };
 
 const state = { view: "nexus", summary: null, researchFilter: "", screener: { sort: "change_pct", desc: true } };
 
@@ -173,7 +173,7 @@ views.overview = async () => {
     </div>
     <div class="panel" style="margin-top:14px"><div class="panel-h">Top holdings</div>${holdingsTable(s.top_holdings.slice(0, 8))}</div>`;
   const pts = hist.length > 1 ? hist.map(h => ({ x: h.taken_at.slice(0, 10), y: h.net_worth })) : [{ x: "start", y: s.net_worth }, { x: "now", y: s.net_worth }];
-  Charts.line($("#nw-chart"), pts, { height: 230, yFormat: v => "$" + (v / 1000).toFixed(0) + "k", color: "#ffb224" });
+  Charts.line($("#nw-chart"), pts, { height: 230, yFormat: v => "$" + (v / 1000).toFixed(0) + "k", color: "#e8b85a" });
   drawAllocation(s);
 };
 
@@ -616,7 +616,8 @@ $("#update-btn").addEventListener("click", async () => {
 });
 
 // ---------- the living world ----------
-const STREAM_HEX = Object.fromEntries(World.STREAMS.map(s => [s.key, `rgb(${s.color.join(",")})`]));
+// stream colours as ink on paper (the Nexus cartouche and cards are paper)
+const STREAM_HEX = Object.fromEntries(World.STREAMS.map(s => [s.key, `rgb(${s.color.map((v, i) => Math.round([24, 40, 84][i] + (v * 0.62 - [24, 40, 84][i]) * 0.42)).join(",")})`]));
 const seen = new Set();
 let inflow = [];
 
@@ -672,7 +673,7 @@ function arrive(p) {
   inflow = inflow.slice(0, 7);
   const box = document.getElementById("inflow");
   if (!box) return;
-  box.innerHTML = inflow.map((it, i) => `<div class="inflow-item" data-i="${i}" style="${i ? "animation:none" : ""}"><i style="background:${STREAM_HEX[it.stream]};box-shadow:0 0 8px ${STREAM_HEX[it.stream]}"></i>
+  box.innerHTML = inflow.map((it, i) => `<div class="inflow-item" data-i="${i}" style="${i ? "animation:none" : ""}"><i style="background:${STREAM_HEX[it.stream]};"></i>
     <div><div class="k" style="color:${STREAM_HEX[it.stream]}">${esc(World.STREAMS.find(s => s.key === it.stream)?.label || "")}</div><div class="t">${esc(it.title)}</div></div></div>`).join("");
   box.querySelectorAll(".inflow-item").forEach(el => el.addEventListener("click", () => pickItem(inflow[+el.dataset.i])));
 }
@@ -684,7 +685,7 @@ function updateWorthHud() {
     <div class="sub ${cls(s.day_change)}">${s.day_change >= 0 ? "▲" : "▼"} ${usd(Math.abs(s.day_change))} (${pct(s.day_change_pct)}) today</div>`
     : `<div class="label">Net worth</div><div class="value dim-value">Not connected yet</div>
     <a class="btn" href="#settings" style="margin-top:12px;display:inline-block">Connect an account</a>`) + `
-    <div class="hud-legend">${World.STREAMS.map(st => `<span data-stream="${st.key}" role="link" tabindex="0"><i style="background:${STREAM_HEX[st.key]};box-shadow:0 0 6px ${STREAM_HEX[st.key]}"></i>${st.label}</span>`).join("")}</div>`;
+    <div class="hud-legend">${World.STREAMS.map(st => `<span data-stream="${st.key}" role="link" tabindex="0"><i style="background:${STREAM_HEX[st.key]};"></i>${st.label}</span>`).join("")}</div>`;
   const target = { portfolio: "portfolio", markets: "markets", news: "news", research: "research", hustle: "research", cash: "cashflow", insider: "insiders" };
   el.querySelectorAll("[data-stream]").forEach(sp => sp.addEventListener("click", () => { if (sp.dataset.stream === "hustle") state.researchFilter = "hustle"; go(target[sp.dataset.stream]); }));
   el.querySelectorAll("[data-stream]").forEach(sp => sp.addEventListener("keydown", e => { if (e.key === "Enter") sp.click(); }));
