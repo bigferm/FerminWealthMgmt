@@ -15,6 +15,7 @@ const World = (() => {
     { key: "research", label: "Research", color: [180, 204, 255] },
     { key: "hustle", label: "Side income", color: [168, 236, 206] },
     { key: "cash", label: "Cash flow", color: [212, 196, 250] },
+    { key: "insider", label: "Insiders", color: [255, 190, 120] },
   ];
   const STREAM = Object.fromEntries(STREAMS.map(s => [s.key, s]));
   const GAIN = [134, 240, 190], LOSS = [255, 134, 150];

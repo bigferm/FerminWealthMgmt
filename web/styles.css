@@ -208,3 +208,14 @@ body.nexus main .hud { pointer-events: auto; }
 .empty-state p { margin: 0 0 18px; max-width: 52ch; }
 .hud-worth .value.dim-value { font-size: 30px; color: rgba(220, 236, 252, .8); text-shadow: none; }
 .rail-foot #mode-link { cursor: pointer; }
+
+/* insider trades */
+.ins-hold { background: rgba(8, 18, 34, .55); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; cursor: pointer; }
+.ins-hold:hover { border-color: #ffbe7866; }
+.ins-hold .sym { font: 600 14px var(--mono); color: #ffbe78; }
+.ins-bar { display: flex; height: 4px; border-radius: 2px; overflow: hidden; gap: 2px; margin-top: 4px; }
+.ins-bar .b { background: var(--green, #2bd486); }
+.ins-bar .s { background: var(--red, #ff5468); }
+.ins-table tr.held td { background: rgba(255, 190, 120, .07); }
+.ins-table tr.held td:first-child { box-shadow: inset 2px 0 0 #ffbe78; }
+.held-tag { color: #ffbe78; border-color: #ffbe7866; margin-left: 4px; }
