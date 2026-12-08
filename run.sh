@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Start the hub. Works in Git Bash on Windows, macOS and Linux.
+# Start the hub in your browser. For the desktop app, run ./install-windows.sh once instead.
 set -e
 cd "$(dirname "$0")"
-PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
+source windows/find-python.sh
 if [ ! -d .venv ]; then
+  find_python || { echo "Python 3.10+ not found. Install it from python.org (tick 'Add python.exe to PATH')."; exit 1; }
   echo "First run: creating .venv and installing dependencies..."
   $PY -m venv .venv
 fi

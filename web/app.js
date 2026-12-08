@@ -469,6 +469,24 @@ function connectCsv(c) {
   document.querySelectorAll("[data-rmcsv]").forEach(b => b.addEventListener("click", async () => { await del(`/api/connect/csv/${encodeURIComponent(b.dataset.rmcsv)}`); accountsChanged(); openConnect("csv"); render(); }));
 }
 
+// ---------- updates from the project's GitHub branch ----------
+async function checkUpdate() {
+  const u = await api("/api/update").catch(() => null), btn = $("#update-btn");
+  if (!u || !u.supported || !u.behind) { btn.classList.add("hidden"); return; }
+  btn.textContent = `Update ready (${u.behind} new change${u.behind > 1 ? "s" : ""})`;
+  btn.title = u.changes.join("\n");
+  btn.classList.remove("hidden");
+}
+$("#update-btn").addEventListener("click", async () => {
+  const btn = $("#update-btn");
+  btn.disabled = true; btn.textContent = "Updating…";
+  try {
+    await post("/api/update");
+    if (window.pywebview?.api?.restart_app) { btn.textContent = "Restarting…"; window.pywebview.api.restart_app(); }
+    else { btn.textContent = "Updated. Restart the hub to finish"; }
+  } catch (err) { btn.disabled = false; btn.textContent = "Update failed. Try again"; btn.title = err.message; }
+});
+
 // ---------- the living world ----------
 const STREAM_HEX = Object.fromEntries(World.STREAMS.map(s => [s.key, `rgb(${s.color.join(",")})`]));
 const seen = new Set();
@@ -564,6 +582,7 @@ async function render() {
   loadTape();
   setInterval(loadTape, 60_000);
   feedWorld(true);
+  checkUpdate(); setInterval(checkUpdate, 6 * 3600 * 1000);
   setInterval(() => feedWorld(false), 90_000);
   setInterval(() => { if (["overview", "markets"].includes(state.view)) render(); }, 120_000);
 })();

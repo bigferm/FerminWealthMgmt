@@ -198,3 +198,7 @@ body.nexus main .hud { pointer-events: auto; }
 .spin { display: inline-block; width: 11px; height: 11px; margin-right: 8px; border: 2px solid var(--line-2); border-top-color: var(--glow); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .rail-foot #mode-link { display: inline; padding: 0; color: var(--amber); }
+
+.update { margin-left: auto; background: rgba(134, 240, 190, .12); color: #bff5da; border: 1px solid rgba(134, 240, 190, .45); border-radius: 99px; padding: 5px 12px; font: 500 12px var(--sans); }
+.update:hover:not(:disabled) { background: rgba(134, 240, 190, .22); }
+.update + .clock { margin-left: 14px; }

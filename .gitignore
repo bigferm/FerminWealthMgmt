@@ -3,6 +3,9 @@ data/*.db
 data/tokens/
 data/imports/*.csv
 data/secrets.json
+data/webview/
+data/edge-app/
+data/*.log
 __pycache__/
 *.pyc
 .venv/

@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
-from . import config, connect, connectors, db, portfolio, scheduler
+from . import config, connect, connectors, db, portfolio, scheduler, updater
 from .agents.researchers import AGENTS, status as agent_status
 from .market import news, quotes
 
@@ -147,6 +147,20 @@ def api_run_agent(agent: str):
 def api_pin(note_id: int, pinned: bool = True):
     db.set_pinned(note_id, pinned)
     return {"ok": True}
+
+
+# ---------- app updates from the project's GitHub branch ----------
+@app.get("/api/update")
+def api_update_status(force: bool = False):
+    return updater.status(force)
+
+
+@app.post("/api/update")
+def api_update_apply():
+    try:
+        return updater.apply()
+    except Exception as exc:
+        raise HTTPException(400, f"Update failed: {exc}") from exc
 
 
 # ---------- account connections ----------

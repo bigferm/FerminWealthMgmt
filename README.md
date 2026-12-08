@@ -6,15 +6,21 @@ A private, local finance hub: every account in one place, live market feeds, a s
 
 The home screen, **Nexus**, is an immersive 3D scene: a vast luminous tree standing on a dark mirror-flat plain under a star sphere, with the camera slowly orbiting it (drag to turn it yourself). Each great branch is a stream of your financial life (portfolio, markets, newswire, research, side income, cash flow), each light at a branch tip is one live item (a holding, an index, a headline, an agent's note), new information arrives as comets that streak in from deep space to a branch and race down into the trunk, sending a shockwave across the plain, and the price histories of your top holdings orbit the tree as ribbons of light with fast-running heads. Hover a light to read it, click to open it. Every other screen is glass laid over the same living scene.
 
-## Quick start (Git Bash on Windows)
+## Install the desktop app (Windows)
+
+In Git Bash:
 
 ```bash
 git clone https://github.com/bigferm/FerminWealthMgmt.git
 cd FerminWealthMgmt
-./run.sh
+./install-windows.sh
 ```
 
-Then open http://127.0.0.1:8777. The first run creates a `.venv`, installs packages and copies `.env.example` to `.env`. With no setup it runs on realistic demo data, so you can explore everything right away.
+This sets everything up and puts **Fermin Terminal** on your Desktop and in the Start menu. It opens in its own window (Windows' built-in Edge WebView2 engine), with no browser, tabs or address bar. To also start it when you sign in, so the research agents keep running, use `./install-windows.sh -Autostart`.
+
+Updates: the app runs straight from this folder, which tracks the project's GitHub branch. When new changes are pushed, an **Update ready** button appears in the top bar. Click it and the app pulls the changes, installs any new packages and restarts itself.
+
+If you'd rather use a browser, `./run.sh` starts the same hub at http://127.0.0.1:8777. With no accounts connected it runs on realistic demo data.
 
 Keyboard: `1`-`9` switch screens, `/` focuses the command bar, type a ticker (`NVDA`) or a command (`NEWS`, `SCREEN`, `PORT`, `RES`, `TREE`) and press Enter. `Esc` closes the quote drawer.
 
@@ -78,6 +84,9 @@ hub/
   agents/             Claude research agents and the web-search client
   scheduler.py        background jobs: agents + net-worth snapshots
   db.py               SQLite at data/hub.db
+  desktop.py          the desktop app window (pywebview), starts the hub itself
+  updater.py          checks GitHub for new commits, pulls and restarts
+windows/              installer helpers (shortcuts, finding the real Python)
 web/                  dashboard (plain HTML/CSS/JS, no build step)
   world.js            the Nexus scene (canvas)
 tests/                pytest suite, runs offline
