@@ -2,6 +2,7 @@
 data/*.db
 data/tokens/
 data/imports/*.csv
+data/secrets.json
 __pycache__/
 *.pyc
 .venv/

@@ -3,8 +3,9 @@
 Robinhood has no official retail API. robin_stocks logs in with your username/password and
 prompts for MFA in the terminal the first time, then caches a session token in your home folder.
 Read-only use (positions, balances) is what this connector does; it never places orders.
+Connect it from the Connections screen (see hub/connect.py for the login + 2FA flow).
 """
-from .. import config
+from .. import secrets
 from .base import Account, Connector, Holding
 
 
@@ -13,14 +14,19 @@ class RobinhoodConnector(Connector):
     _logged_in = False
 
     def available(self) -> bool:
-        return bool(config.env("ROBINHOOD_USERNAME") and config.env("ROBINHOOD_PASSWORD"))
+        return bool(secrets.get("ROBINHOOD_USERNAME") and secrets.get("ROBINHOOD_CONNECTED") == "1")
 
     def _login(self):
         import robin_stocks.robinhood as rh  # pip install robin-stocks
 
         if not RobinhoodConnector._logged_in:
-            rh.login(config.env("ROBINHOOD_USERNAME"), config.env("ROBINHOOD_PASSWORD"),
-                     store_session=True)
+            import robin_stocks.robinhood.authentication as auth
+
+            def no_prompt(*_):
+                raise RuntimeError("Robinhood wants you to sign in again: open Connect accounts")
+            auth.input = no_prompt  # never block a background refresh waiting on a terminal
+            # reuses the session cached at connect time; only re-prompts if Robinhood expired it
+            rh.login(secrets.get("ROBINHOOD_USERNAME"), secrets.get("ROBINHOOD_PASSWORD"), store_session=True)
             RobinhoodConnector._logged_in = True
         return rh
 

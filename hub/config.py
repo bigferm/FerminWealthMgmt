@@ -25,7 +25,7 @@ def env_int(name: str, default: int) -> int:
 
 HOST = env("HUB_HOST", "127.0.0.1")
 PORT = env_int("HUB_PORT", 8777)
-MODE = env("HUB_MODE", "demo").lower()
+MODE = env("HUB_MODE", "auto").lower()  # auto | demo | live
 WATCHLIST = [t.strip().upper() for t in env(
     "WATCHLIST", "SPY,QQQ,DIA,IWM,AAPL,MSFT,NVDA,AMZN,GOOGL,TSLA,BTC-USD"
 ).split(",") if t.strip()]

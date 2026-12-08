@@ -8,8 +8,9 @@ feedparser>=6.0
 yfinance>=0.2.40
 # Research agents (optional; agents produce demo notes without ANTHROPIC_API_KEY)
 anthropic>=0.40
-# Account connectors (optional, install only what you use)
-# robin-stocks>=3.1      # Robinhood (unofficial API)
-# schwab-py>=1.4         # Schwab (official Trader API)
-# plaid-python>=25.0     # Banks via Plaid
+# Account connectors
+keyring>=25.0            # stores credentials in Windows Credential Manager / macOS Keychain
+robin-stocks>=3.1        # Robinhood (unofficial API, read-only use)
+schwab-py>=1.4,<2.0      # Schwab (official Trader API)
+python-multipart>=0.0.9  # CSV uploads from the Connections screen
 pytest>=8.0

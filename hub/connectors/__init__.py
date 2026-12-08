@@ -16,17 +16,19 @@ def live_connectors() -> list[Connector]:
     return [RobinhoodConnector(), SchwabConnector(), PlaidConnector(), CsvImportConnector()]
 
 
+def live_mode() -> bool:
+    """demo: always mock data. live: real sources only. auto (default): real once anything is connected."""
+    if config.MODE == "demo":
+        return False
+    if config.MODE == "live":
+        return True
+    return any(c.available() for c in live_connectors())
+
+
 def active_connectors() -> list[Connector]:
-    if config.MODE != "live":
+    if not live_mode():
         return [DemoConnector()]
     return [c for c in live_connectors() if c.available()]
-
-
-def status() -> list[dict]:
-    return [
-        {"name": c.name, "configured": c.available()}
-        for c in live_connectors()
-    ] + [{"name": "Demo data", "configured": config.MODE != "live"}]
 
 
 def gather() -> tuple[list[Account], list[Transaction], list[str]]:

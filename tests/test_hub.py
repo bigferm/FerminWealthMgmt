@@ -5,6 +5,7 @@ os.environ["HUB_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["HUB_SCHEDULER"] = "0"
 os.environ["HUB_OFFLINE"] = "1"
 os.environ["HUB_MODE"] = "demo"
+os.environ["HUB_SECRETS_BACKEND"] = "file"
 os.environ["ANTHROPIC_API_KEY"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
@@ -52,9 +53,9 @@ def test_agents_file_demo_notes_without_key(monkeypatch):
         assert {n["agent"] for n in res["notes"]} == set(AGENTS)
         assert all(a["status"] == "ok" for a in res["agents"])
         nid = res["notes"][0]["id"]
-        c.post(f"/api/research/notes/{nid}/pin?pinned=true")
+        c.post(f"/api/research/notes/{nid}/pin?pinned=true", headers={"X-Hub": "1"})
         assert c.get("/api/research").json()["notes"][0]["pinned"]
-        assert c.post("/api/research/nope/run").status_code == 404
+        assert c.post("/api/research/nope/run", headers={"X-Hub": "1"}).status_code == 404
 
 
 def test_split_sections():

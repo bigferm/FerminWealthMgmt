@@ -1,13 +1,12 @@
 """Schwab via the official Trader API using schwab-py.
 
-One-time setup (in Git Bash):
-    pip install schwab-py
-    python -m hub.connectors.schwab   # opens a browser to log in and saves a token file
+Connect from the hub's Connections screen (browser login, paste back the redirect URL), or
+from Git Bash:  python -m hub.connectors.schwab
 The token refreshes automatically; Schwab requires a fresh browser login every 7 days.
 """
 from pathlib import Path
 
-from .. import config
+from .. import config, secrets
 from .base import Account, Connector, Holding
 
 ETF_TYPES = {"COLLECTIVE_INVESTMENT", "MUTUAL_FUND", "ETF"}
@@ -20,7 +19,7 @@ class SchwabConnector(Connector):
         return config.ROOT / config.env("SCHWAB_TOKEN_PATH", "data/tokens/schwab_token.json")
 
     def available(self) -> bool:
-        return bool(config.env("SCHWAB_APP_KEY") and config.env("SCHWAB_APP_SECRET")
+        return bool(secrets.get("SCHWAB_APP_KEY") and secrets.get("SCHWAB_APP_SECRET")
                     and self._token_path().exists())
 
     def client(self, interactive: bool = False):
@@ -29,10 +28,10 @@ class SchwabConnector(Connector):
         self._token_path().parent.mkdir(parents=True, exist_ok=True)
         if interactive:
             return schwab.auth.easy_client(
-                config.env("SCHWAB_APP_KEY"), config.env("SCHWAB_APP_SECRET"),
-                config.env("SCHWAB_CALLBACK_URL", "https://127.0.0.1:8182"), str(self._token_path()))
+                secrets.get("SCHWAB_APP_KEY"), secrets.get("SCHWAB_APP_SECRET"),
+                (secrets.get("SCHWAB_CALLBACK_URL") or "https://127.0.0.1:8182"), str(self._token_path()))
         return schwab.auth.client_from_token_file(
-            str(self._token_path()), config.env("SCHWAB_APP_KEY"), config.env("SCHWAB_APP_SECRET"))
+            str(self._token_path()), secrets.get("SCHWAB_APP_KEY"), secrets.get("SCHWAB_APP_SECRET"))
 
     def accounts(self) -> list[Account]:
         c = self.client()

@@ -1,6 +1,12 @@
 // Fermin Terminal front end. Plain JS, no build step.
 const $ = (s, r = document) => r.querySelector(s);
-const api = async (path, opts) => { const r = await fetch(path, opts); if (!r.ok) throw new Error(`${r.status} ${path}`); return r.json(); };
+const api = async (path, opts = {}) => {
+  const r = await fetch(path, { ...opts, headers: { "X-Hub": "1", ...(opts.headers || {}) } });
+  if (!r.ok) { let m = `${r.status}`; try { m = (await r.json()).detail || m; } catch (_) {} throw new Error(m); }
+  return r.json();
+};
+const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+const del = path => api(path, { method: "DELETE" });
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const usd = (v, d = 0) => (v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = v => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
@@ -40,7 +46,7 @@ function go(view) {
 }
 
 const COMMANDS = { NEWS: "news", N: "news", SCREEN: "screener", EQS: "screener", PORT: "portfolio", PF: "portfolio",
-  MKT: "markets", WEI: "markets", NEXUS: "nexus", TREE: "nexus", RES: "research", AI: "research", CASH: "cashflow", HOME: "overview", CONN: "settings" };
+  MKT: "markets", WEI: "markets", NEXUS: "nexus", TREE: "nexus", RES: "research", AI: "research", CASH: "cashflow", HOME: "overview", CONN: "settings", CONNECT: "settings", LINK: "settings" };
 
 $("#cmd").addEventListener("submit", e => {
   e.preventDefault();
@@ -268,21 +274,200 @@ views.cashflow = async () => {
 };
 
 views.settings = async () => {
-  const c = await api("/api/connectors");
-  $("#view").innerHTML = `
-    <h1>Connections <span class="dim">mode: ${esc(c.mode)}</span></h1>
-    <div class="grid g-2">
-      <div class="panel"><div class="panel-h">Sources</div>${c.connectors.map(x => `<div class="list-row"><span><span class="${x.configured ? "ok-dot" : "no-dot"}"></span>${esc(x.name)}</span><span class="dim small">${x.configured ? "ready" : "not set up"}</span></div>`).join("")}</div>
-      <div class="panel"><div class="panel-h">How to connect</div>
-        <div class="code">1. cp .env.example .env
-2. Fill in the sections you use (Robinhood, Schwab, Plaid)
-3. Set HUB_MODE=live
-4. Schwab only, once:  python -m hub.connectors.schwab
-5. Restart:  ./run.sh</div>
-        <p class="dim">Banks without Plaid: export a CSV from your bank and drop it in <span class="num">data/imports/</span> named <span class="num">Chase__Checking__checking.csv</span>.</p>
-        <p class="dim">Credentials stay in your local .env and data/ folder. The hub binds to 127.0.0.1 only.</p></div>
+  const c = await api("/api/connect");
+  const card = (key, mono, name, desc, st, detail) => `
+    <div class="panel conn-card">
+      <div class="conn-head"><span class="mono">${mono}</span><div><b>${name}</b><div class="dim small">${desc}</div></div>
+        <span class="conn-state ${st === "connected" ? "on" : ""}">${st === "connected" ? "● Connected" : st === "idle" ? "Not connected" : "● In progress"}</span></div>
+      ${detail ? `<div class="conn-detail">${detail}</div>` : ""}
+      <div class="conn-actions"><button class="btn" data-open="${key}">${st === "connected" ? "Manage" : "Connect"}</button>
+      ${st !== "idle" ? `<button class="ghost" data-disconnect="${key}">Disconnect</button>` : ""}</div>
     </div>`;
+  $("#view").innerHTML = `
+    <h1>Connect accounts <span class="pill ${c.live ? "open" : "closed"}">${c.live ? "LIVE DATA" : "DEMO DATA"}</span></h1>
+    <p class="dim" style="margin:-6px 0 16px">Link your accounts and the hub switches from demo data to your real numbers. Credentials are saved in your ${esc(c.vault)} on this computer and are only ever sent to the institution itself. Every connection is read-only: nothing here can place trades or move money.</p>
+    <div class="grid g-2">
+      ${card("robinhood", "R", "Robinhood", "Stocks, ETFs, crypto and cash", c.robinhood.state, c.robinhood.account ? `Signed in as <span class="num">${esc(c.robinhood.account)}</span>` : "")}
+      ${card("schwab", "S", "Charles Schwab", "Brokerage, IRA and 401(k) positions", c.schwab.state, c.schwab.state === "connected" ? "Schwab requires a fresh login every 7 days. Use Manage to renew." : "")}
+      ${card("plaid", "B", "Banks & credit cards", "Chase, Ally, Amex and 12,000+ others through Plaid", c.plaid.state === "keys" ? "keys" : c.plaid.state, c.plaid.banks.length ? c.plaid.banks.map(b => `<span class="tag">${esc(b.institution)}</span>`).join("") : c.plaid.state === "keys" ? "Keys saved. Link your first bank." : "")}
+      ${card("csv", "↥", "Upload a statement (CSV)", "No sign-up needed: export transactions from any bank", c.csv.state, c.csv.files.map(f => `<span class="tag">${esc(f.institution)} · ${esc(f.account)}</span>`).join(""))}
+    </div>`;
+  document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => openConnect(b.dataset.open)));
+  document.querySelectorAll("[data-disconnect]").forEach(b => b.addEventListener("click", async () => {
+    b.textContent = "Disconnecting…"; await del(`/api/connect/${b.dataset.disconnect}`).catch(() => {}); accountsChanged(); render();
+  }));
 };
+
+function accountsChanged() {
+  state.summary = null;
+  feedWorld(false);
+  api("/api/connect").then(c => { $("#mode").textContent = c.live ? "LIVE accounts" : "DEMO data"; }).catch(() => {});
+}
+
+const field = (name, label, type = "text", extra = "") => `<label class="fld"><span>${label}</span><input class="f" name="${name}" type="${type}" ${extra} autocomplete="off" spellcheck="false"></label>`;
+const msg = (text, kind = "") => `<div class="conn-msg ${kind}">${text}</div>`;
+
+function drawer(title, html) {
+  $("#drawer").classList.remove("hidden");
+  $("#drawer-title").innerHTML = `<b style="font-size:15px">${title}</b>`;
+  $("#drawer-body").innerHTML = html;
+}
+
+async function openConnect(key) {
+  const c = await api("/api/connect");
+  ({ robinhood: connectRobinhood, schwab: connectSchwab, plaid: connectPlaid, csv: connectCsv })[key](c);
+}
+
+function connectRobinhood(c) {
+  const st = c.robinhood;
+  drawer("Connect Robinhood", `
+    <ol class="steps"><li class="on">Sign in</li><li>Verify</li><li>Done</li></ol>
+    ${st.state === "connected" ? msg(`Connected as ${esc(st.account)}. Sign in again below to switch accounts.`, "ok") : ""}
+    <form id="rh-form" class="stack">
+      ${field("username", "Robinhood email", "email", "required")}
+      ${field("password", "Password", "password", "required")}
+      ${field("mfa_code", "Authenticator code (only if you use an authenticator app)", "text", 'inputmode="numeric" maxlength="8"')}
+      <button class="btn">Sign in to Robinhood</button>
+    </form>
+    <div id="rh-status"></div>
+    <p class="dim small">Robinhood has no official API for personal apps, so this uses the open-source robin_stocks library to read your positions and balances. Your login is kept in your ${esc(c.vault)} and used only to talk to Robinhood.</p>`);
+  const poll = async () => {
+    const s = await api("/api/connect/robinhood");
+    const box = $("#rh-status"); if (!box) return;
+    const steps = document.querySelectorAll(".steps li");
+    if (s.state === "working") { box.innerHTML = msg(`<span class="spin"></span>${esc(s.message)}`); setTimeout(poll, 1500); }
+    else if (s.state === "need_code") {
+      steps[1].classList.add("on");
+      $("#rh-form").classList.add("hidden");
+      box.innerHTML = `${msg(esc(s.prompt))}<form id="rh-code" class="stack">${field("code", "Verification code", "text", 'inputmode="numeric" required autofocus')}<button class="btn">Verify</button></form>`;
+      $("#rh-code").addEventListener("submit", async e => { e.preventDefault(); await post("/api/connect/robinhood/code", { code: e.target.code.value }); poll(); });
+    } else if (s.state === "connected") {
+      steps.forEach(l => l.classList.add("on"));
+      $("#rh-form").classList.add("hidden");
+      box.innerHTML = msg(`Robinhood is connected (${esc(s.account)}). Your holdings are flowing into the hub now.`, "ok");
+      accountsChanged(); if (state.view === "settings") render();
+    } else if (s.state === "error") { $("#rh-form").classList.remove("hidden"); box.innerHTML = msg(esc(s.message), "err"); }
+  };
+  $("#rh-form").addEventListener("submit", async e => {
+    e.preventDefault(); const f = e.target;
+    $("#rh-status").innerHTML = msg('<span class="spin"></span>Starting…');
+    await post("/api/connect/robinhood", { username: f.username.value, password: f.password.value, mfa_code: f.mfa_code.value });
+    f.password.value = ""; poll();
+  });
+}
+
+function connectSchwab(c) {
+  const st = c.schwab;
+  drawer("Connect Charles Schwab", `
+    <ol class="steps"><li class="on">Developer app</li><li>Log in</li><li>Paste link</li></ol>
+    ${st.state === "connected" ? msg("Connected. Run these steps again any time to renew the weekly login.", "ok") : ""}
+    <div class="step-box"><b>1. Create your free Schwab app (one time, about 5 minutes)</b>
+      <p class="dim">Schwab only lets personal tools in through its official developer program.</p>
+      <ul class="dim"><li>Sign up at <a class="amber" href="https://developer.schwab.com" target="_blank" rel="noopener">developer.schwab.com</a> with your normal Schwab login</li>
+      <li>Create an app for <b>Accounts and Trading Production</b></li>
+      <li>Set the callback URL to <span class="num amber">${esc(st.callback)}</span></li>
+      <li>Wait until the app's status reads <b>Ready For Use</b> (Schwab can take a few days to approve it)</li></ul></div>
+    <form id="sw-begin" class="stack step-box"><b>2. Enter your app's keys and log in</b>
+      ${field("app_key", st.has_keys ? "App key (saved, leave blank to keep)" : "App key", "text", st.has_keys ? "" : "required")}
+      ${field("app_secret", st.has_keys ? "Secret (saved, leave blank to keep)" : "Secret", "password", st.has_keys ? "" : "required")}
+      ${field("callback", "Callback URL", "text", `value="${esc(st.callback)}"`)}
+      <button class="btn">Open Schwab login</button></form>
+    <form id="sw-finish" class="stack step-box hidden"><b>3. Paste the address you landed on</b>
+      <p class="dim">After you approve access, Schwab sends your browser to <span class="num">${esc(st.callback)}</span>. That page shows an error, which is expected. Copy the full address from the address bar and paste it here.</p>
+      ${field("received_url", "Address from your browser", "text", 'required placeholder="https://127.0.0.1:8182/?code=…"')}
+      <button class="btn">Finish connecting</button></form>
+    <div id="sw-status"></div>`);
+  $("#sw-begin").addEventListener("submit", async e => {
+    e.preventDefault(); const f = e.target;
+    try {
+      const r = await post("/api/connect/schwab/begin", { app_key: f.app_key.value, app_secret: f.app_secret.value, callback: f.callback.value });
+      window.open(r.authorization_url, "_blank", "noopener");
+      document.querySelectorAll(".steps li")[1].classList.add("on");
+      $("#sw-finish").classList.remove("hidden");
+      $("#sw-status").innerHTML = msg(`A Schwab login tab opened. If it didn't, <a class="amber" target="_blank" rel="noopener" href="${esc(r.authorization_url)}">open it here</a>.`);
+    } catch (err) { $("#sw-status").innerHTML = msg(esc(err.message), "err"); }
+  });
+  $("#sw-finish").addEventListener("submit", async e => {
+    e.preventDefault();
+    $("#sw-status").innerHTML = msg('<span class="spin"></span>Finishing…');
+    try {
+      await post("/api/connect/schwab/finish", { received_url: e.target.received_url.value });
+      document.querySelectorAll(".steps li").forEach(l => l.classList.add("on"));
+      $("#sw-status").innerHTML = msg("Schwab is connected. Your positions are flowing into the hub now.", "ok");
+      accountsChanged(); if (state.view === "settings") render();
+    } catch (err) { $("#sw-status").innerHTML = msg(esc(err.message), "err"); }
+  });
+}
+
+function loadPlaidScript() {
+  return new Promise((res, rej) => {
+    if (window.Plaid) return res();
+    const sc = document.createElement("script"); sc.src = "https://cdn.plaid.com/link/v2/stable/link-initialize.js";
+    sc.onload = res; sc.onerror = () => rej(new Error("Couldn't load Plaid Link")); document.head.append(sc);
+  });
+}
+
+function connectPlaid(c) {
+  const st = c.plaid, keys = st.state !== "idle";
+  drawer("Connect banks & credit cards", `
+    <ol class="steps"><li class="on">Plaid keys</li><li class="${keys ? "on" : ""}">Link banks</li></ol>
+    <form id="pl-keys" class="stack step-box ${keys ? "hidden" : ""}"><b>1. Get free Plaid keys (one time)</b>
+      <p class="dim">Plaid is the service most finance apps use to read bank accounts. Sign up at <a class="amber" href="https://dashboard.plaid.com/signup" target="_blank" rel="noopener">dashboard.plaid.com</a>, then copy the client ID and secret from Developers → Keys. Use <b>Sandbox</b> to try it with test banks, and request <b>Production</b> access (free for a handful of personal accounts) for your real ones.</p>
+      ${field("client_id", "Client ID", "text", "required")}
+      ${field("secret", "Secret", "password", "required")}
+      <label class="fld"><span>Environment</span><select class="f" name="env" style="width:100%"><option value="sandbox">Sandbox (test banks)</option><option value="production">Production (real banks)</option></select></label>
+      <button class="btn">Save keys</button></form>
+    <div class="step-box ${keys ? "" : "hidden"}" id="pl-link"><b>2. Link your banks</b> <span class="tag">${esc(st.env)}</span>
+      <p class="dim">Each bank opens in Plaid's secure window. Your bank password goes to Plaid and your bank, never to this app.</p>
+      <div id="pl-banks">${st.banks.map(b => `<div class="list-row"><span>${esc(b.institution)}</span><button class="ghost small" data-rm="${esc(b.item_id)}">Remove</button></div>`).join("") || '<div class="dim">No banks linked yet.</div>'}</div>
+      <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" id="pl-open">+ Link a bank</button><button class="ghost" id="pl-rekey">Change keys</button></div>
+      ${st.env === "sandbox" ? '<p class="dim small">Sandbox test login: user_good / pass_good</p>' : ""}</div>
+    <div id="pl-status"></div>`);
+  $("#pl-keys").addEventListener("submit", async e => {
+    e.preventDefault(); const f = e.target;
+    $("#pl-status").innerHTML = msg('<span class="spin"></span>Checking keys with Plaid…');
+    try { await post("/api/connect/plaid/keys", { client_id: f.client_id.value, secret: f.secret.value, env: f.env.value }); openConnect("plaid"); render(); }
+    catch (err) { $("#pl-status").innerHTML = msg(esc(err.message), "err"); }
+  });
+  $("#pl-rekey")?.addEventListener("click", () => { $("#pl-keys").classList.remove("hidden"); });
+  document.querySelectorAll("[data-rm]").forEach(b => b.addEventListener("click", async () => { await del(`/api/connect/plaid/bank/${encodeURIComponent(b.dataset.rm)}`); accountsChanged(); openConnect("plaid"); render(); }));
+  $("#pl-open")?.addEventListener("click", async () => {
+    $("#pl-status").innerHTML = msg('<span class="spin"></span>Opening Plaid…');
+    try {
+      await loadPlaidScript();
+      const { link_token } = await post("/api/connect/plaid/link-token");
+      const handler = window.Plaid.create({
+        token: link_token,
+        onSuccess: async (public_token, meta) => {
+          $("#pl-status").innerHTML = msg('<span class="spin"></span>Saving…');
+          await post("/api/connect/plaid/exchange", { public_token, institution: meta?.institution?.name || "Bank" });
+          accountsChanged(); openConnect("plaid"); render();
+        },
+        onExit: err => { $("#pl-status").innerHTML = err ? msg(esc(err.display_message || err.error_message || "Plaid closed"), "err") : ""; },
+      });
+      handler.open(); $("#pl-status").innerHTML = "";
+    } catch (err) { $("#pl-status").innerHTML = msg(esc(err.message), "err"); }
+  });
+}
+
+function connectCsv(c) {
+  drawer("Upload a bank statement", `
+    <form id="csv-form" class="stack step-box"><b>Add a CSV export</b>
+      <p class="dim">In your bank's website, download transactions as CSV. Columns are detected automatically (date, description, amount or debit/credit, optional balance). Upload a newer file any time to refresh it.</p>
+      ${field("institution", "Bank", "text", 'required placeholder="Chase"')}
+      ${field("account", "Account name", "text", 'required placeholder="Checking"')}
+      <label class="fld"><span>Type</span><select class="f" name="kind" style="width:100%">${["checking", "savings", "credit", "brokerage", "retirement", "loan"].map(k => `<option>${k}</option>`).join("")}</select></label>
+      <label class="fld"><span>CSV file</span><input class="f" name="file" type="file" accept=".csv,text/csv" required style="width:100%"></label>
+      <button class="btn">Upload</button></form>
+    <div id="csv-status"></div>
+    <div class="step-box"><b>Uploaded</b>${c.csv.files.map(f => `<div class="list-row"><span>${esc(f.institution)} · ${esc(f.account)}</span><button class="ghost small" data-rmcsv="${esc(f.name)}">Remove</button></div>`).join("") || '<div class="dim">Nothing yet.</div>'}</div>`);
+  $("#csv-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    try { await api("/api/connect/csv", { method: "POST", body: new FormData(e.target) }); accountsChanged(); openConnect("csv"); render(); }
+    catch (err) { $("#csv-status").innerHTML = msg(esc(err.message), "err"); }
+  });
+  document.querySelectorAll("[data-rmcsv]").forEach(b => b.addEventListener("click", async () => { await del(`/api/connect/csv/${encodeURIComponent(b.dataset.rmcsv)}`); accountsChanged(); openConnect("csv"); render(); }));
+}
 
 // ---------- the living world ----------
 const STREAM_HEX = Object.fromEntries(World.STREAMS.map(s => [s.key, `rgb(${s.color.join(",")})`]));
@@ -362,8 +547,9 @@ async function render() {
 (async function boot() {
   World.init($("#world-bg"), $("#world-fx"), { onPick: pickItem, onArrive: arrive, inset: 188 });
   tickClock(); setInterval(tickClock, 1000);
-  const c = await api("/api/connectors").catch(() => ({ mode: "?" }));
-  $("#mode").textContent = c.mode === "live" ? "LIVE accounts" : "DEMO data";
+  const c = await api("/api/connect").catch(() => ({ live: false }));
+  $("#mode").innerHTML = c.live ? "LIVE accounts" : 'DEMO data · <a class="amber" data-go="settings" id="mode-link">connect</a>';
+  $("#mode-link")?.addEventListener("click", () => go("settings"));
   const h = location.hash.slice(1); if (views[h]) state.view = h;
   go(state.view);
   window.addEventListener("hashchange", () => go(location.hash.slice(1)));

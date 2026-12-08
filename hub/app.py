@@ -3,11 +3,12 @@ import logging
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
-from . import config, connectors, db, portfolio, scheduler
+from . import config, connect, connectors, db, portfolio, scheduler
 from .agents.researchers import AGENTS, status as agent_status
 from .market import news, quotes
 
@@ -33,6 +34,24 @@ async def lifespan(_app: FastAPI):
 
 
 app = FastAPI(title="Fermin Wealth Hub", lifespan=lifespan)
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "testserver"}
+
+
+@app.middleware("http")
+async def local_only(request: Request, call_next):
+    """Block DNS-rebinding (foreign Host header) and cross-site writes: every POST/DELETE must carry
+    the X-Hub header, which other websites can't send without a CORS preflight we never approve."""
+    host = (request.headers.get("host") or "").rsplit(":", 1)[0].strip("[]")
+    if host not in LOCAL_HOSTS:
+        return JSONResponse({"detail": "forbidden host"}, status_code=403)
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get("x-hub") != "1":
+        return JSONResponse({"detail": "missing X-Hub header"}, status_code=403)
+    return await call_next(request)
+
+
+def _changed():
+    """Account set changed: drop caches so every screen and the Nexus pick it up."""
+    portfolio.refresh()
 
 
 @app.get("/api/summary")
@@ -130,9 +149,121 @@ def api_pin(note_id: int, pinned: bool = True):
     return {"ok": True}
 
 
-@app.get("/api/connectors")
-def api_connectors():
-    return {"mode": config.MODE, "connectors": connectors.status()}
+# ---------- account connections ----------
+def _guard(fn, *args):
+    try:
+        out = fn(*args)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(400, str(exc)) from exc
+    _changed()
+    return out
+
+
+class RobinhoodLogin(BaseModel):
+    username: str
+    password: str
+    mfa_code: str = ""
+
+
+class Code(BaseModel):
+    code: str
+
+
+class SchwabBegin(BaseModel):
+    app_key: str = ""
+    app_secret: str = ""
+    callback: str = ""
+
+
+class SchwabFinish(BaseModel):
+    received_url: str
+
+
+class PlaidKeys(BaseModel):
+    client_id: str
+    secret: str
+    env: str = "sandbox"
+
+
+class PlaidExchange(BaseModel):
+    public_token: str
+    institution: str = ""
+
+
+@app.get("/api/connect")
+def api_connect_status():
+    return connect.overview()
+
+
+@app.post("/api/connect/robinhood")
+def api_rh_start(body: RobinhoodLogin):
+    return connect.robinhood.start(body.username, body.password, body.mfa_code)
+
+
+@app.get("/api/connect/robinhood")
+def api_rh_status():
+    st = connect.robinhood.status()
+    if st["state"] == "connected":
+        _changed()
+    return st
+
+
+@app.post("/api/connect/robinhood/code")
+def api_rh_code(body: Code):
+    return connect.robinhood.submit_code(body.code)
+
+
+@app.post("/api/connect/schwab/begin")
+def api_schwab_begin(body: SchwabBegin):
+    return _guard(connect.schwab_flow.begin, body.app_key, body.app_secret, body.callback)
+
+
+@app.post("/api/connect/schwab/finish")
+def api_schwab_finish(body: SchwabFinish):
+    return _guard(connect.schwab_flow.finish, body.received_url)
+
+
+@app.post("/api/connect/plaid/keys")
+def api_plaid_keys(body: PlaidKeys):
+    return _guard(connect.plaid_save_keys, body.client_id, body.secret, body.env)
+
+
+@app.post("/api/connect/plaid/link-token")
+def api_plaid_link_token():
+    return {"link_token": _guard(connect.plaid_link_token)}
+
+
+@app.post("/api/connect/plaid/exchange")
+def api_plaid_exchange(body: PlaidExchange):
+    return _guard(connect.plaid_exchange, body.public_token, body.institution)
+
+
+@app.delete("/api/connect/plaid/bank/{item_id}")
+def api_plaid_remove(item_id: str):
+    return _guard(connect.plaid_remove, item_id)
+
+
+@app.post("/api/connect/csv")
+async def api_csv_upload(institution: str = Form(...), account: str = Form(...), kind: str = Form(...),
+                         file: UploadFile = File(...)):
+    return _guard(connect.csv_save, institution, account, kind, await file.read())
+
+
+@app.delete("/api/connect/csv/{name}")
+def api_csv_remove(name: str):
+    return _guard(connect.csv_remove, name)
+
+
+@app.delete("/api/connect/{source}")
+def api_disconnect(source: str):
+    flows = {"robinhood": connect.robinhood.disconnect, "schwab": connect.schwab_flow.disconnect,
+             "plaid": connect.plaid_disconnect}
+    if source not in flows:
+        raise HTTPException(404, "unknown source")
+    _guard(flows[source])
+    return connect.overview()
 
 
 app.mount("/static", StaticFiles(directory=WEB), name="static")

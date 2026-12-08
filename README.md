@@ -30,16 +30,24 @@ Keyboard: `1`-`9` switch screens, `/` focuses the command bar, type a ticker (`N
 | 6 | Newswire | WSJ, CNBC, MarketWatch, Reuters, Yahoo, Seeking Alpha and Fed headlines |
 | 7 | Research Desk | Notes from the three agents, filter, pin, or run an agent now |
 | 8 | Cash Flow | 30-day income, spending by category, transactions |
-| 9 | Connections | Which sources are live and how to connect more |
+| 9 | Connect accounts | Link Robinhood, Schwab, banks (Plaid) or upload a CSV, all in the app |
 
 ## Connecting real accounts
 
-Edit `.env` (it is git-ignored, never commit it), set `HUB_MODE=live`, then restart `./run.sh`.
+Open **Connect accounts** (press `9`, or click "connect" under DEMO data). Each card walks you through linking, step by step. As soon as one account is connected the hub switches from demo data to your real numbers; disconnect everything and it goes back to demo.
 
-- **Robinhood**: `pip install robin-stocks`, then fill `ROBINHOOD_USERNAME` / `ROBINHOOD_PASSWORD`. Robinhood has no official API; this uses the community `robin_stocks` library, read-only. The first start asks for your MFA code in the terminal and caches the session.
-- **Schwab**: register a free app at developer.schwab.com (Trader API, Individual), fill `SCHWAB_APP_KEY` / `SCHWAB_APP_SECRET`, then run `pip install schwab-py` and `python -m hub.connectors.schwab` once to log in through the browser. Schwab requires this browser login again every 7 days.
-- **Banks and cards via Plaid**: `pip install plaid-python`, fill `PLAID_CLIENT_ID` / `PLAID_SECRET`, link accounts with Plaid Link and put the access tokens in `PLAID_ACCESS_TOKENS`.
-- **Banks via CSV (no signup)**: export transactions from your bank and drop the file in `data/imports/`, named `Institution__Account name__type.csv`, for example `Chase__Checking__checking.csv`.
+| Source | What you do in the app | Notes |
+|---|---|---|
+| Robinhood | Enter your email and password, then the 2FA code (or approve the login in the Robinhood app) | Robinhood has no official API for personal apps, so this uses the open-source `robin_stocks` library, read-only |
+| Charles Schwab | One time: create a free app at developer.schwab.com with callback `https://127.0.0.1:8182`. Then enter its key and secret, log in at Schwab, and paste back the address you land on | Official Schwab API. Schwab makes you repeat the login every 7 days ("Manage" on the card) |
+| Banks & credit cards | One time: paste free Plaid keys from dashboard.plaid.com. Then "Link a bank" opens Plaid's secure window for each bank | Your bank password goes to Plaid and your bank, never to this app. Try it first in Sandbox with `user_good` / `pass_good` |
+| CSV statement | Upload a transactions export from any bank's website | No sign-up at all |
+
+Where credentials go: Windows Credential Manager (or macOS Keychain) through `keyring`, falling back to `data/secrets.json` if no vault is available. They are never sent to the browser, and every connection is read-only. Nothing in the hub can place trades or move money.
+
+The server only answers on `127.0.0.1`, rejects requests addressed to any other host name, and refuses write requests that don't come from its own page, so other websites you visit can't reach it.
+
+`HUB_MODE` in `.env`: `auto` (default) uses demo data until something is connected, `demo` always shows demo data, `live` shows only real sources. Values in `.env` still work as a manual alternative to the in-app flow.
 
 ## The research desk
 
