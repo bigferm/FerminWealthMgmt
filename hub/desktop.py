@@ -46,6 +46,33 @@ def _is_hub(port: int) -> bool:
         return False
 
 
+def _replace_stale_hub(port: int) -> bool:
+    """An older hub (say one left running from Git Bash, or from before an update) would keep serving
+    old code. If the one on this port isn't running the code on disk, ask it to stop.
+    Returns True if the port is ours to use now."""
+    try:
+        import httpx
+        from .updater import code_version
+        running = httpx.get(f"http://127.0.0.1:{port}/api/version", timeout=2).json().get("running")
+        local = code_version()
+        if running == local:
+            return False
+        log.info("hub on port %s runs %s but the code on disk is %s: replacing it", port, running, local)
+    except Exception:
+        log.info("hub on port %s predates version checks: replacing it", port)
+    try:
+        import httpx
+        httpx.post(f"http://127.0.0.1:{port}/api/shutdown", headers={"X-Hub": "1"}, timeout=2)
+    except Exception:
+        pass
+    for _ in range(40):
+        if _port_free(port):
+            return True
+        time.sleep(0.25)
+    log.warning("the old hub on port %s didn't stop; using another port", port)
+    return True
+
+
 def _port_free(port: int) -> bool:
     with socket.socket() as s:
         try:
@@ -105,8 +132,8 @@ def main():
     from .app import app
 
     port, server = config.PORT, None
-    if _is_hub(port):
-        log.info("hub already running on port %s, reusing it", port)
+    if _is_hub(port) and not _replace_stale_hub(port):
+        log.info("hub already running on port %s with current code, reusing it", port)
     else:
         if not _port_free(port):
             port = _free_port()
