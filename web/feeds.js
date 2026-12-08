@@ -117,7 +117,8 @@ const Feeds = (() => {
     g.clearRect(0, 0, w, h);
     g.beginPath();
     pts.forEach((p, i) => { const x = i / (pts.length - 1) * (w - 2) + 1, y = h - 2 - (p - lo) / span * (h - 4); i ? g.lineTo(x, y) : g.moveTo(x, y); });
-    g.strokeStyle = chg >= 0 ? "#2bd486" : "#ff5468"; g.lineWidth = 1.4; g.stroke();
+    const css = getComputedStyle(document.documentElement);
+    g.strokeStyle = css.getPropertyValue(chg >= 0 ? "--green" : "--red").trim() || (chg >= 0 ? "green" : "red"); g.lineWidth = 1.4; g.stroke();
   }
 
   // ---------- alerts panel ----------
@@ -240,6 +241,9 @@ const Feeds = (() => {
     });
     setInterval(paintStatus, 5000);
     connect();
+    // app.js boots (and rewrites the hash) before this file loads, so read the address the page opened with
+    const opened = (performance.getEntriesByType("navigation")[0]?.name || "").split("#")[1];
+    if ((opened === "feeds" || location.hash === "#feeds") && state.view !== "feeds") go("feeds");
     api("/api/feeds/alerts?unseen=true&limit=100").then(a => { S.unseen = a.length; paintBadge(); }).catch(() => {});
   }
   return { init, state: S };
