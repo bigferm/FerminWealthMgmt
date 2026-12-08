@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fermin Terminal</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<canvas id="world-bg" class="world"></canvas>
+<canvas id="world-fx" class="world fx"></canvas>
+<div class="app">
+<header class="topbar">
+  <div class="brand"><span class="mark">F</span> FERMIN<span class="dim">//</span>TERMINAL</div>
+  <form id="cmd" class="cmd" autocomplete="off">
+    <span class="prompt">&gt;</span>
+    <input id="cmd-input" placeholder="Ticker or command (NVDA, NEWS, SCREEN…)  press / to focus" spellcheck="false">
+    <kbd>GO</kbd>
+  </form>
+  <div class="clock"><span id="mkt-status" class="pill">—</span><span id="clock">--:--:--</span><span class="dim">ET</span></div>
+</header>
+<div class="tape"><div id="tape" class="tape-inner"></div></div>
+
+<div class="shell">
+  <nav class="rail" id="rail">
+    <a data-view="nexus" class="active"><b>1</b>Nexus</a>
+    <a data-view="overview"><b>2</b>Overview</a>
+    <a data-view="portfolio"><b>3</b>Portfolio</a>
+    <a data-view="markets"><b>4</b>Markets</a>
+    <a data-view="screener"><b>5</b>Screener</a>
+    <a data-view="news"><b>6</b>Newswire</a>
+    <a data-view="research"><b>7</b>Research Desk</a>
+    <a data-view="cashflow"><b>8</b>Cash Flow</a>
+    <a data-view="settings"><b>9</b>Connections</a>
+    <div class="rail-foot">
+      <button id="refresh" class="ghost">↻ Refresh</button>
+      <div id="mode" class="dim small"></div>
+    </div>
+  </nav>
+  <main id="view"></main>
+</div>
+
+</div>
+<div id="drawer" class="drawer hidden">
+  <div class="drawer-head"><div id="drawer-title"></div><button class="ghost" id="drawer-close">✕</button></div>
+  <div id="drawer-body"></div>
+</div>
+<script src="/static/charts.js"></script>
+<script src="/static/world.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

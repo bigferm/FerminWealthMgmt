@@ -1,0 +1,144 @@
+"""The always-on research desk. Each agent runs on a schedule and files notes to the database."""
+import logging
+from datetime import date
+
+from .. import config, db
+from ..market import news, quotes
+from . import llm
+
+log = logging.getLogger(__name__)
+
+HOUSE_RULES = (
+    "You are part of a private research desk for one individual investor. Use web search for anything "
+    "time-sensitive and name your sources inline. Be concrete and skeptical; flag risks plainly. "
+    "This is research, not personalized financial advice, and you never place trades. "
+    "Format: 3-5 sections, each starting with '## ' and a short title, then 4-8 lines of markdown. "
+    "Put tags on the last line of each section as 'Tags: tag1, tag2'."
+)
+
+
+def _portfolio_context() -> str:
+    from ..portfolio import summary  # late import avoids a cycle
+    s = summary()
+    alloc = ", ".join(f"{a['label']} {a['pct']:.0f}%" for a in s["allocation"])
+    top = ", ".join(f"{h['symbol']} {h['weight']:.1f}%" for h in s["top_holdings"][:10])
+    return f"Allocation: {alloc}. Top positions by weight: {top}."
+
+
+class Agent:
+    key = ""
+    label = ""
+    description = ""
+
+    def prompt(self) -> str:
+        raise NotImplementedError
+
+    def demo_notes(self) -> list[tuple[str, str]]:
+        return []
+
+    def run(self) -> int:
+        try:
+            if llm.has_credentials():
+                sections = llm.split_sections(llm.research(HOUSE_RULES, self.prompt()))
+                mode = "live"
+            else:
+                sections = self.demo_notes()
+                mode = "demo (add ANTHROPIC_API_KEY for live research)"
+            for title, body in sections:
+                tags = []
+                lines = body.splitlines()
+                if lines and lines[-1].lower().startswith("tags:"):
+                    tags = [t.strip() for t in lines[-1][5:].split(",") if t.strip()]
+                    body = "\n".join(lines[:-1]).strip()
+                db.add_note(self.key, title, body, tags)
+            db.record_run(self.key, "ok", f"{len(sections)} notes, {mode}")
+            return len(sections)
+        except Exception as exc:
+            log.exception("agent %s failed", self.key)
+            db.record_run(self.key, "error", str(exc)[:300])
+            return 0
+
+
+class InvestingAgent(Agent):
+    key = "investing"
+    label = "Long-Term Investing Desk"
+    description = "Durable ideas, rebalancing flags and thesis checks against your portfolio."
+
+    def prompt(self) -> str:
+        return (f"Today is {date.today():%B %d, %Y}. My portfolio: {_portfolio_context()}\n"
+                "Research and write: (1) one or two long-term (3-10 year) investment ideas with a thesis, "
+                "valuation context and what would break the thesis; (2) any concentration or rebalancing "
+                "concern in my portfolio; (3) one tax-advantaged or low-cost index angle worth considering.")
+
+    def demo_notes(self):
+        return [
+            ("Concentration check: AI semis", "NVDA plus PLTR make up a large share of the taxable "
+             "Robinhood account. Consider trimming into strength or directing new money to broad index "
+             "funds until single-name exposure is under ~10%.\nTags: rebalance, risk"),
+            ("Idea: Healthcare as a laggard sector", "Large-cap healthcare has trailed the index for two "
+             "years while earnings held up. An equal-weight healthcare ETF offers diversified exposure "
+             "at a below-market multiple. Thesis breaks if drug-pricing policy tightens sharply.\nTags: idea, etf, healthcare"),
+            ("Max the Roth before Dec 31", "Annual IRA contributions for this tax year can be made until "
+             "the filing deadline, but automating monthly buys of VOO/SCHD smooths entry.\nTags: tax, retirement"),
+        ]
+
+
+class HustleAgent(Agent):
+    key = "hustle"
+    label = "Side-Income Scout"
+    description = "Practical ways to earn extra money: bonuses, gigs, small online businesses."
+
+    def prompt(self) -> str:
+        return (f"Today is {date.today():%B %d, %Y}. Find 4 current, legitimate ways for one person in the "
+                "US to earn extra money this month. Mix: a bank/brokerage sign-up bonus that is live now, a "
+                "skill-based freelance or gig angle, a low-cost online side business, and one cash-yield "
+                "move (high-yield savings, T-bills, rewards). For each give realistic $ upside, time cost, "
+                "and the catch. Skip anything that looks like a scam, MLM or gambling.")
+
+    def demo_notes(self):
+        return [
+            ("Brokerage transfer bonuses", "Several brokers pay 1-3% on transferred assets with a 12-month "
+             "hold. On a $50k transfer that is $500-$1,500 for an afternoon of paperwork. Catch: lockup "
+             "period and possible transfer fees (often reimbursed).\nTags: bonus, quick-win"),
+            ("Park idle cash in T-bills", "Checking balances above one month of spending earn little. "
+             "4-week T-bills or a money-market fund keep cash liquid and earn the short rate, state-tax free "
+             "for T-bills.\nTags: cash, yield"),
+            ("Sell a skill on Upwork/Fiverr", "Spreadsheet automation, resume rewrites and AI-workflow setup "
+             "are in demand; $40-$90/hr is realistic for a first few reviews. Catch: platform fees ~10-20%.\nTags: freelance"),
+            ("Resell local deals", "Facebook Marketplace furniture and electronics flips can net $50-$200 "
+             "per weekend. Catch: time and space; stick to items you can test on pickup.\nTags: resale"),
+        ]
+
+
+class MarketBriefAgent(Agent):
+    key = "brief"
+    label = "Market Briefing"
+    description = "What moved, why it matters, and what to watch next."
+
+    def prompt(self) -> str:
+        idx = ", ".join(f"{q['name']} {q['change_pct']:+.2f}%" for q in quotes.indices())
+        heads = "\n".join(f"- {h['title']} ({h['source']})" for h in news.headlines(15))
+        return (f"Today is {date.today():%B %d, %Y}. Index moves: {idx}.\nHeadlines:\n{heads}\n\n"
+                f"My watchlist: {', '.join(config.WATCHLIST)}.\nWrite a sharp market briefing: what drove "
+                "the tape, anything that matters for my watchlist, and the 2-3 catalysts to watch this week "
+                "(earnings, Fed, data releases).")
+
+    def demo_notes(self):
+        return [
+            ("Tape: tech leads, yields ease", "Growth outperformed as the 10-year yield slipped. Semis did "
+             "the heavy lifting; defensives lagged.\nTags: macro, tech"),
+            ("Watch this week", "CPI on Wednesday, FOMC minutes Thursday, and a cluster of software "
+             "earnings after the close Thursday.\nTags: calendar"),
+        ]
+
+
+AGENTS: dict[str, Agent] = {a.key: a for a in (InvestingAgent(), HustleAgent(), MarketBriefAgent())}
+
+
+def status() -> list[dict]:
+    runs = db.runs()
+    return [{"key": a.key, "label": a.label, "description": a.description,
+             "interval_min": config.AGENT_INTERVALS.get(a.key),
+             "last_run": runs.get(a.key, {}).get("last_run"),
+             "status": runs.get(a.key, {}).get("status", "never run"),
+             "message": runs.get(a.key, {}).get("message", "")} for a in AGENTS.values()]
