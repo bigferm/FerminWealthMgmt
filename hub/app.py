@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
-from . import config, connect, connectors, db, portfolio, scheduler, updater
+from . import config, connect, connectors, db, insider, portfolio, scheduler, updater
 from .agents.researchers import AGENTS, status as agent_status
 from .market import news, quotes
 
@@ -75,6 +75,7 @@ def api_refresh():
     quotes.quotes.cache_clear()
     news.headlines.cache_clear()
     quotes.screener_rows.cache_clear()
+    insider._cache.clear()
     portfolio.snapshot()
     return {"ok": True}
 
@@ -159,6 +160,12 @@ def api_pin(note_id: int, pinned: bool = True):
     return {"ok": True}
 
 
+# ---------- insider buying and selling ----------
+@app.get("/api/insider")
+def api_insider(force: bool = False):
+    return insider.feed(force)
+
+
 # ---------- app updates from the project's GitHub branch ----------
 @app.get("/api/update")
 def api_update_status(force: bool = False):
@@ -218,6 +225,10 @@ class SchwabFinish(BaseModel):
     received_url: str
 
 
+class FinvizKey(BaseModel):
+    export: str
+
+
 class PlaidKeys(BaseModel):
     client_id: str
     secret: str
@@ -262,6 +273,14 @@ def api_schwab_finish(body: SchwabFinish):
     return _guard(connect.schwab_flow.finish, body.received_url)
 
 
+@app.post("/api/connect/finviz")
+def api_finviz_save(body: FinvizKey):
+    try:
+        return insider.save(body.export)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.post("/api/connect/plaid/keys")
 def api_plaid_keys(body: PlaidKeys):
     return _guard(connect.plaid_save_keys, body.client_id, body.secret, body.env)
@@ -296,7 +315,7 @@ def api_csv_remove(name: str):
 @app.delete("/api/connect/{source}")
 def api_disconnect(source: str):
     flows = {"robinhood": connect.robinhood.disconnect, "schwab": connect.schwab_flow.disconnect,
-             "plaid": connect.plaid_disconnect}
+             "plaid": connect.plaid_disconnect, "finviz": insider.disconnect}
     if source not in flows:
         raise HTTPException(404, "unknown source")
     _guard(flows[source])

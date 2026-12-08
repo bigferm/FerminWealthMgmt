@@ -18,7 +18,7 @@ const pct = v => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
 const cls = v => (v >= 0 ? "up" : "down");
 const ago = ts => { const s = (Date.now() - ts) / 1000; return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`; };
 const every = m => m < 60 ? `every ${m} min` : m === 60 ? "hourly" : m === 720 ? "twice a day" : m === 1440 ? "daily" : m % 1440 === 0 ? `every ${m / 1440} days` : `every ${+(m / 60).toFixed(1)} hours`;
-const VIEW_ORDER = ["nexus", "overview", "portfolio", "markets", "screener", "news", "research", "cashflow", "settings"];
+const VIEW_ORDER = ["nexus", "overview", "portfolio", "markets", "screener", "news", "research", "cashflow", "settings", "insiders"];
 // Editorial screen heading: index numeral, oversized title whose letters rise in, one quiet line under it
 const vhead = (title, sub = "") => `<header class="vh"><span class="vh-n num">${String(VIEW_ORDER.indexOf(state.view) + 1).padStart(2, "0")}</span>
   <h1 aria-label="${esc(title)}">${(() => { let i = 0; return title.split(" ").map(w => `<span class="w" aria-hidden="true">${[...w].map(c => `<span style="--c:${i++}">${esc(c)}</span>`).join("")}</span>`).join(" "); })()}</h1>
@@ -67,7 +67,8 @@ function moveGlider() {
 }
 
 const COMMANDS = { NEWS: "news", N: "news", SCREEN: "screener", EQS: "screener", PORT: "portfolio", PF: "portfolio",
-  MKT: "markets", WEI: "markets", NEXUS: "nexus", TREE: "nexus", RES: "research", AI: "research", CASH: "cashflow", HOME: "overview", CONN: "settings", CONNECT: "settings", LINK: "settings" };
+  MKT: "markets", WEI: "markets", NEXUS: "nexus", TREE: "nexus", RES: "research", AI: "research", CASH: "cashflow", HOME: "overview", CONN: "settings", CONNECT: "settings", LINK: "settings",
+  INS: "insiders", INSIDER: "insiders", INSIDERS: "insiders", FORM4: "insiders" };
 
 $("#cmd").addEventListener("submit", e => {
   e.preventDefault();
@@ -341,6 +342,7 @@ views.settings = async () => {
       ${card("schwab", "S", "Charles Schwab", "Brokerage, IRA and 401(k) positions", c.schwab.state, c.schwab.state === "connected" ? "Schwab requires a fresh login every 7 days. Use Manage to renew." : "")}
       ${card("plaid", "B", "Banks & credit cards", "Chase, Ally, Amex and 12,000+ others through Plaid", c.plaid.state === "keys" ? "keys" : c.plaid.state, c.plaid.banks.length ? c.plaid.banks.map(b => `<span class="tag">${esc(b.institution)}</span>`).join("") : c.plaid.state === "keys" ? "Keys saved. Link your first bank." : "")}
       ${card("csv", "↥", "Upload a statement (CSV)", "No sign-up needed: export transactions from any bank", c.csv.state, c.csv.files.map(f => `<span class="tag">${esc(f.institution)} · ${esc(f.account)}</span>`).join(""))}
+      ${card("finviz", "FV", "Finviz Elite", "Insider buying and selling, straight from your Finviz export", c.finviz.state, c.finviz.state === "connected" ? 'Feeding <a class="amber" data-go="insiders">Insider trades</a> and the Nexus.' : "Without it, insider trades come from free OpenInsider data.")}
     </div>`;
   document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => openConnect(b.dataset.open)));
   document.querySelectorAll("[data-disconnect]").forEach(b => b.addEventListener("click", async () => {
@@ -369,7 +371,7 @@ function drawer(title, html) {
 
 async function openConnect(key) {
   const c = await api("/api/connect");
-  ({ robinhood: connectRobinhood, schwab: connectSchwab, plaid: connectPlaid, csv: connectCsv })[key](c);
+  ({ robinhood: connectRobinhood, schwab: connectSchwab, plaid: connectPlaid, csv: connectCsv, finviz: connectFinviz })[key](c);
 }
 
 function connectRobinhood(c) {
@@ -523,6 +525,78 @@ function connectCsv(c) {
   document.querySelectorAll("[data-rmcsv]").forEach(b => b.addEventListener("click", async () => { await del(`/api/connect/csv/${encodeURIComponent(b.dataset.rmcsv)}`); accountsChanged(); openConnect("csv"); render(); }));
 }
 
+function connectFinviz(c) {
+  const st = c.finviz;
+  drawer("Connect Finviz Elite", `
+    ${st.state === "connected" ? msg("Connected. Paste a new link any time to change which insider trades come in.", "ok") : ""}
+    <div class="step-box"><b>1. Copy your insider export link from Finviz</b>
+      <ul class="dim"><li>Sign in at <a class="amber" href="https://elite.finviz.com/api-and-exports" target="_blank" rel="noopener">elite.finviz.com</a> (an Elite subscription is needed for exports)</li>
+      <li>Open your profile menu, then <b>API and Exports</b>, then <b>Insider trades</b></li>
+      <li>Optionally set filters there (buys only, a minimum value), then copy the export link. It ends in <span class="num amber">auth=…</span></li></ul></div>
+    <form id="fv-form" class="stack step-box"><b>2. Paste it here</b>
+      <p class="dim">The token is saved in your ${esc(c.vault)} on this computer and only ever sent to Finviz. A bare auth token works too, but the full link is more reliable.</p>
+      ${field("export", "Export link or auth token", "password", 'required placeholder="https://elite.finviz.com/export/…&auth=…"')}
+      <button class="btn">Save and test</button></form>
+    <div id="fv-status"></div>`);
+  $("#fv-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const btn = e.target.querySelector("button"); btn.disabled = true; btn.textContent = "Testing…";
+    try {
+      const r = await post("/api/connect/finviz", { export: e.target.export.value });
+      e.target.export.value = "";
+      $("#fv-status").innerHTML = msg(esc(r.message), r.warning ? "err" : "ok");
+      if (state.view === "settings") render();
+      feedWorld(false);
+    } catch (err) { $("#fv-status").innerHTML = msg(esc(err.message), "err"); }
+    btn.disabled = false; btn.textContent = "Save and test";
+  });
+}
+
+// ---------- insider buying and selling ----------
+const big = v => (v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(0)}K` : usd(v));
+const KIND = { buy: ["Buy", "up"], sell: ["Sale", "down"], option: ["Option", "dim"], other: ["Other", "dim"] };
+state.insider = { filter: "all" };
+
+views.insiders = async () => {
+  const force = state.insider.force; state.insider.force = false;
+  const d = await api(`/api/insider${force ? "?force=true" : ""}`);
+  const f = state.insider.filter, t = d.trades;
+  const buys = t.filter(x => x.kind === "buy"), sells = t.filter(x => x.kind === "sell"), mine = t.filter(x => x.held);
+  const sum = a => a.reduce((n, x) => n + x.value, 0);
+  const list = { all: t, buy: buys, sell: sells, mine }[f] || t;
+  const src = d.source ? `${d.connected && d.source.startsWith("Finviz") ? "your Finviz export" : "free data"} · updated ${new Date(d.updated * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : "no source";
+  $("#view").innerHTML = `
+    ${vhead("Insider trades", "Form 4 buys and sales by officers, directors and 10% owners")}
+    ${d.note ? `<div class="panel" style="border-color:#ffb22466;margin-bottom:14px">${esc(d.note)}</div>` : ""}
+    ${!d.connected ? `<div class="panel" style="margin-bottom:14px;display:flex;gap:14px;align-items:center;justify-content:space-between"><span class="dim">Connect Finviz Elite to use your own Finviz insider export. Until then this uses free OpenInsider data.</span><button class="btn" id="ins-connect">Connect Finviz</button></div>` : ""}
+    <div class="grid g-4">
+      <div class="panel kpi"><div class="label">Insider buying</div><div class="value num up">${big(sum(buys))}</div><div class="sub dim">${buys.length} purchases</div></div>
+      <div class="panel kpi"><div class="label">Insider selling</div><div class="value num down">${big(sum(sells))}</div><div class="sub dim">${sells.length} sales</div></div>
+      <div class="panel kpi"><div class="label">In your holdings</div><div class="value num">${mine.length}</div><div class="sub dim">${d.held.length ? `trades across ${d.holdings.length} of your ${d.held.length} stocks` : "connect a brokerage to match"}</div></div>
+      <div class="panel kpi"><div class="label">Source</div><div class="value" style="font-size:16px">${d.source ? esc(d.source.split(" ")[0]) : "—"}</div><div class="sub dim">${src}</div></div>
+    </div>
+    ${d.holdings.length ? `<div class="panel" style="margin-top:14px"><div class="panel-h">Your holdings with insider activity</div>
+      <div class="grid g-4">${d.holdings.map(h => `<div class="ins-hold click" data-sym="${esc(h.ticker)}">
+        <div class="sym">${esc(h.ticker)}</div>
+        <div class="num ${h.net >= 0 ? "up" : "down"}">${h.net >= 0 ? "Net buying " : "Net selling "}${big(Math.abs(h.net))}</div>
+        <div class="dim small">${h.buys} buy${h.buys === 1 ? "" : "s"} ${big(h.bought)} · ${h.sells} sale${h.sells === 1 ? "" : "s"} ${big(h.sold)}</div>
+        <div class="ins-bar"><i class="b" style="flex:${h.bought || 0.0001}"></i><i class="s" style="flex:${h.sold || 0.0001}"></i></div></div>`).join("")}</div></div>` : ""}
+    <div class="chips" style="margin-top:16px">${[["all", "All"], ["buy", "Buys"], ["sell", "Sales"], ["mine", "My holdings"]].map(([k, l]) => `<button class="chip ${f === k ? "on" : ""}" data-insf="${k}">${l}</button>`).join("")}
+      <button class="ghost small" id="ins-reload" style="margin-left:auto">↻ Reload</button></div>
+    <div class="panel">${list.length ? `<table class="ins-table"><thead><tr><th>Filed</th><th>Ticker</th><th>Insider</th><th>Role</th><th>Type</th><th class="r">Price</th><th class="r">Shares</th><th class="r">Value</th><th class="r">Owns after</th><th></th></tr></thead><tbody>
+      ${list.slice(0, 300).map(x => `<tr class="click ${x.held ? "held" : ""}" data-sym="${esc(x.ticker)}">
+        <td class="num dim">${esc(x.filed || x.date)}</td><td class="sym">${esc(x.ticker)}${x.held ? ' <span class="tag held-tag">YOU OWN</span>' : ""}</td>
+        <td>${esc(x.owner)}</td><td class="dim small">${esc(x.relationship)}</td><td class="${KIND[x.kind][1]}">${KIND[x.kind][0]}</td>
+        <td class="r num">${x.price ? usd(x.price, 2) : ""}</td><td class="r num">${x.shares.toLocaleString()}</td><td class="r num ${KIND[x.kind][1]}">${big(x.value)}</td>
+        <td class="r num dim">${x.owned ? x.owned.toLocaleString() : ""}</td><td>${x.link ? `<a class="amber small" href="${esc(x.link)}" target="_blank" rel="noopener" data-stop>Form 4</a>` : ""}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="empty">${f === "mine" ? (d.held.length ? "No recent insider trades in the stocks you hold." : "Connect a brokerage account to match insider trades to your holdings.") : d.source ? "No trades match." : "No insider data yet."}</div>`}</div>
+    <div class="dim small" style="margin-top:10px">Insiders sell for many reasons (taxes, diversification, planned 10b5-1 sales). Clustered open-market buying is usually the stronger signal. Not financial advice.</div>`;
+  document.querySelectorAll("[data-insf]").forEach(b => b.addEventListener("click", () => { state.insider.filter = b.dataset.insf; render(); }));
+  $("#ins-reload").addEventListener("click", e => { e.target.textContent = "…"; state.insider.force = true; render(); });
+  $("#ins-connect")?.addEventListener("click", () => openConnect("finviz"));
+  document.querySelectorAll("[data-stop]").forEach(a => a.addEventListener("click", e => e.stopPropagation()));
+};
+
 // ---------- updates from the project's GitHub branch ----------
 async function checkUpdate() {
   const u = await api("/api/update").catch(() => null), btn = $("#update-btn");
@@ -568,6 +642,10 @@ async function feedWorld(firstLoad) {
     hustle: res.notes.filter(n => n.agent === "hustle").map(n => ({ id: "r:" + n.id, title: n.title, sub: "Side-income scout", action: { view: "research", agent: "hustle" } })),
     cash: s.cashflow.categories.map(c => ({ id: "c:" + c.name, title: c.name, sub: `${usd(c.amount)} spent, 30 days`, action: { view: "cashflow" } })),
   };
+  const ins = await api("/api/insider").catch(() => null);
+  if (ins) data.insider = [...ins.trades.filter(t => t.held), ...ins.trades.filter(t => !t.held && t.kind === "buy"), ...ins.trades.filter(t => !t.held && t.kind === "sell")]
+    .slice(0, 40).map(t => ({ id: "i:" + t.id, title: `${t.ticker} · ${t.kind === "buy" ? "insider bought" : t.kind === "sell" ? "insider sold" : "insider " + (t.label || "trade").toLowerCase()} ${big(t.value)}`,
+      sub: `${t.owner}${t.relationship ? ", " + t.relationship : ""}${t.held ? " · you own this" : ""}`, change: t.kind === "buy" ? 1 : t.kind === "sell" ? -1 : 0, action: { view: "insiders", held: t.held } }));
   World.setData(data);
   // price histories for the ribbons that orbit the tree
   const syms = [...new Set(["SPY", ...s.top_holdings.slice(0, 6).map(h => h.symbol)])].slice(0, 7);
@@ -592,7 +670,7 @@ function pickItem(it) {
   if (!it || !it.action) return;
   if (it.action.quote) openQuote(it.action.quote);
   else if (it.action.link) window.open(it.action.link, "_blank", "noopener");
-  else if (it.action.view) { if (it.action.agent) state.researchFilter = it.action.agent; go(it.action.view); }
+  else if (it.action.view) { if (it.action.agent) state.researchFilter = it.action.agent; if (it.action.held) state.insider.filter = "mine"; go(it.action.view); }
 }
 
 function arrive(p) {
@@ -615,7 +693,7 @@ function updateWorthHud() {
     : `<div class="label">Net worth</div><div class="value dim-value">Not connected yet</div>
     <a class="btn" href="#settings" style="margin-top:12px;display:inline-block">Connect an account</a>`) + `
     <div class="hud-legend">${World.STREAMS.map(st => `<span data-stream="${st.key}" role="link" tabindex="0"><i style="background:${STREAM_HEX[st.key]};box-shadow:0 0 6px ${STREAM_HEX[st.key]}"></i>${st.label}</span>`).join("")}</div>`;
-  const target = { portfolio: "portfolio", markets: "markets", news: "news", research: "research", hustle: "research", cash: "cashflow" };
+  const target = { portfolio: "portfolio", markets: "markets", news: "news", research: "research", hustle: "research", cash: "cashflow", insider: "insiders" };
   el.querySelectorAll("[data-stream]").forEach(sp => sp.addEventListener("click", () => { if (sp.dataset.stream === "hustle") state.researchFilter = "hustle"; go(target[sp.dataset.stream]); }));
   el.querySelectorAll("[data-stream]").forEach(sp => sp.addEventListener("keydown", e => { if (e.key === "Enter") sp.click(); }));
   countUp(el);
@@ -631,7 +709,7 @@ views.nexus = async () => {
   if (inflow.length) { const keep = inflow; inflow = []; keep.reverse().forEach(it => arrive({ item: it })); }
 };
 
-const TITLES = { nexus: "Nexus", overview: "Overview", portfolio: "Portfolio", markets: "Markets", screener: "Screener", news: "Newswire", research: "Research Desk", cashflow: "Cash Flow", settings: "Connect accounts" };
+const TITLES = { nexus: "Nexus", overview: "Overview", portfolio: "Portfolio", markets: "Markets", screener: "Screener", news: "Newswire", research: "Research Desk", cashflow: "Cash Flow", settings: "Connect accounts", insiders: "Insider trades" };
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let renderSeq = 0, building = 0;
 const LIVE = document.getElementById("view"); // the on-screen view; offscreen stages borrow its id while they build

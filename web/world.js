@@ -15,6 +15,7 @@ const World = (() => {
     { key: "research", label: "Research", color: [180, 204, 255] },
     { key: "hustle", label: "Side income", color: [168, 236, 206] },
     { key: "cash", label: "Cash flow", color: [212, 196, 250] },
+    { key: "insider", label: "Insiders", color: [250, 190, 222] },
   ];
   const STREAM = Object.fromEntries(STREAMS.map(s => [s.key, s]));
   const GAIN = [134, 240, 190], LOSS = [255, 134, 150];
@@ -44,6 +45,7 @@ const World = (() => {
     research: { dist: 820, height: 760, yaw: 0.9, shift: 0.24 },
     cashflow: { dist: 1000, height: 70, yaw: -2.0, shift: 0.24 },
     settings: { dist: 1150, height: 30, yaw: 2.8, shift: 0.26 },
+    insiders: { dist: 1250, height: 480, yaw: -2.6, shift: 0.26 },
   };
   const shot = { ...SHOTS.nexus, dist: 3600, height: 1500, yaw: -0.9 }; // the opening: we descend from high above
   let aim = SHOTS.nexus, zoom = 1, moving = true;

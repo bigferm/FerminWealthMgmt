@@ -293,3 +293,14 @@ main.live.reveal > *:not(.vh):not(.grid), main.live.reveal > .grid > * { animati
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0ms !important; transition-duration: .01ms !important; }
 }
 main.live.quiet .vh h1 .w span { animation: none; }
+
+/* insider trades */
+.ins-hold { background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; cursor: pointer; }
+.ins-hold:hover { border-color: color-mix(in srgb, var(--amber) 40%, transparent); }
+.ins-hold .sym { font: 600 14px var(--mono); color: var(--amber); }
+.ins-bar { display: flex; height: 4px; border-radius: 2px; overflow: hidden; gap: 2px; margin-top: 4px; }
+.ins-bar .b { background: var(--green, #2bd486); }
+.ins-bar .s { background: var(--red, #ff5468); }
+.ins-table tr.held td { background: color-mix(in srgb, var(--amber) 8%, transparent); }
+.ins-table tr.held td:first-child { box-shadow: inset 2px 0 0 var(--amber); }
+.held-tag { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, transparent); margin-left: 4px; }
