@@ -25,6 +25,15 @@ CREATE TABLE IF NOT EXISTS research_notes (
     pinned INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS briefs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    markdown TEXT NOT NULL,
+    sources TEXT NOT NULL DEFAULT '[]',
+    model TEXT NOT NULL DEFAULT '',
+    file TEXT NOT NULL DEFAULT ''
+);
 CREATE TABLE IF NOT EXISTS agent_runs (
     agent TEXT PRIMARY KEY,
     last_run TEXT,
@@ -47,6 +56,9 @@ def connect() -> sqlite3.Connection:
 def init() -> None:
     with _lock, connect() as c:
         c.executescript(SCHEMA)
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(research_notes)")}
+        if "brief_id" not in cols:
+            c.execute("ALTER TABLE research_notes ADD COLUMN brief_id INTEGER")
 
 
 def purge_sample_data(sample_titles: list[str]) -> None:
@@ -57,6 +69,7 @@ def purge_sample_data(sample_titles: list[str]) -> None:
         c.execute("DELETE FROM snapshots")
         c.executemany("DELETE FROM research_notes WHERE title = ?", [(t,) for t in sample_titles])
         c.execute("DELETE FROM agent_runs WHERE message LIKE '%demo%'")
+        c.execute("DELETE FROM briefs WHERE model = 'demo'")
         c.execute("INSERT INTO meta (key, value) VALUES ('sample_purged', '1')")
 
 
@@ -76,13 +89,57 @@ def snapshots(limit: int = 365) -> list[dict]:
     return [dict(r) for r in reversed(rows)]
 
 
-def add_note(agent: str, title: str, body: str, tags: list[str] | None = None) -> int:
+def add_note(agent: str, title: str, body: str, tags: list[str] | None = None,
+             brief_id: int | None = None) -> int:
     with _lock, connect() as c:
         cur = c.execute(
-            "INSERT INTO research_notes (agent, created_at, title, body, tags) VALUES (?, ?, ?, ?, ?)",
-            (agent, now_iso(), title, body, json.dumps(tags or [])),
+            "INSERT INTO research_notes (agent, created_at, title, body, tags, brief_id) VALUES (?, ?, ?, ?, ?, ?)",
+            (agent, now_iso(), title, body, json.dumps(tags or []), brief_id),
         )
         return cur.lastrowid
+
+
+def add_brief(agent: str, markdown: str, sources: list[str], model: str = "") -> int:
+    with _lock, connect() as c:
+        cur = c.execute(
+            "INSERT INTO briefs (agent, created_at, markdown, sources, model) VALUES (?, ?, ?, ?, ?)",
+            (agent, now_iso(), markdown, json.dumps(sources), model),
+        )
+        return cur.lastrowid
+
+
+def set_brief_file(brief_id: int, path: str) -> None:
+    with _lock, connect() as c:
+        c.execute("UPDATE briefs SET file = ? WHERE id = ?", (path, brief_id))
+
+
+def briefs(agent: str | None = None, limit: int = 30) -> list[dict]:
+    q = "SELECT id, agent, created_at, model, file, substr(markdown, 1, 280) AS preview FROM briefs"
+    args: list = []
+    if agent:
+        q += " WHERE agent = ?"
+        args.append(agent)
+    q += " ORDER BY id DESC LIMIT ?"
+    args.append(limit)
+    with connect() as c:
+        return [dict(r) for r in c.execute(q, args).fetchall()]
+
+
+def brief(brief_id: int) -> dict | None:
+    with connect() as c:
+        r = c.execute("SELECT * FROM briefs WHERE id = ?", (brief_id,)).fetchone()
+    if not r:
+        return None
+    d = dict(r)
+    d["sources"] = json.loads(d["sources"])
+    return d
+
+
+def recent_titles(agent: str, limit: int = 10) -> list[str]:
+    with connect() as c:
+        rows = c.execute("SELECT title FROM research_notes WHERE agent = ? ORDER BY id DESC LIMIT ?",
+                         (agent, limit)).fetchall()
+    return [r["title"] for r in rows]
 
 
 def notes(agent: str | None = None, limit: int = 50) -> list[dict]:
