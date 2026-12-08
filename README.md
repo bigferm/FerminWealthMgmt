@@ -4,7 +4,7 @@ A private, local finance hub: every account in one place, live market feeds, a s
 
 ![Nexus](docs/nexus.jpg)
 
-The home screen, **Nexus**, is an immersive scene: a vast luminous tree rising out of a night-sky horizon. Each great branch is a stream of your financial life (portfolio, markets, newswire, research, side income, cash flow), each light at a branch tip is one live item (a holding, an index, a headline, an agent's note), and pulses of light flow down the branches into the trunk as information arrives. Hover a light to read it, click to open it. Every other screen is glass laid over the same living scene.
+The home screen, **Nexus**, is an immersive 3D scene: a vast luminous tree standing on a dark mirror-flat plain under a star sphere, with the camera slowly orbiting it (drag to turn it yourself). Each great branch is a stream of your financial life (portfolio, markets, newswire, research, side income, cash flow), each light at a branch tip is one live item (a holding, an index, a headline, an agent's note), new information arrives as comets that streak in from deep space to a branch and race down into the trunk, sending a shockwave across the plain, and the price histories of your top holdings orbit the tree as ribbons of light with fast-running heads. Hover a light to read it, click to open it. Every other screen is glass laid over the same living scene.
 
 ## Quick start (Git Bash on Windows)
 

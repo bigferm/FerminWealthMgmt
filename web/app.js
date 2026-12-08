@@ -487,6 +487,14 @@ async function feedWorld(firstLoad) {
     cash: s.cashflow.categories.map(c => ({ id: "c:" + c.name, title: c.name, sub: `${usd(c.amount)} spent, 30 days`, action: { view: "cashflow" } })),
   };
   World.setData(data);
+  // price histories for the ribbons that orbit the tree
+  const syms = [...new Set(["SPY", ...s.top_holdings.slice(0, 6).map(h => h.symbol)])].slice(0, 7);
+  Promise.all(syms.map(sym => api(`/api/market/history/${encodeURIComponent(sym)}?period=3mo`).then(hist => {
+    const h = s.top_holdings.find(x => x.symbol === sym), q = idx.concat(wl).find(x => x.symbol === sym);
+    const closes = hist.map(r => r.close);
+    const change = h ? h.day_change_pct : q ? q.change_pct : (closes.at(-1) / closes.at(-2) - 1) * 100;
+    return closes.length > 5 ? { symbol: sym, points: closes, change } : null;
+  }).catch(() => null))).then(r => World.setData({ ribbons: r.filter(Boolean) }));
   let delay = 0;
   for (const [stream, list] of Object.entries(data)) for (const it of list) {
     if (seen.has(it.id)) continue;
@@ -520,7 +528,7 @@ function arrive(p) {
 function updateWorthHud() {
   const s = state.summary, el = document.getElementById("hud-worth");
   if (!s || !el) return;
-  el.innerHTML = `<div class="label">NET WORTH</div><div class="value">${usd(s.net_worth)}</div>
+  el.innerHTML = `<div class="label">Net worth</div><div class="value">${usd(s.net_worth)}</div>
     <div class="sub ${cls(s.day_change)}">${s.day_change >= 0 ? "▲" : "▼"} ${usd(Math.abs(s.day_change))} (${pct(s.day_change_pct)}) today</div>
     <div class="hud-legend">${World.STREAMS.map(st => `<span data-stream="${st.key}"><i style="background:${STREAM_HEX[st.key]};box-shadow:0 0 6px ${STREAM_HEX[st.key]}"></i>${st.label}</span>`).join("")}</div>`;
   const target = { portfolio: "portfolio", markets: "markets", news: "news", research: "research", hustle: "research", cash: "cashflow" };
@@ -530,8 +538,8 @@ function updateWorthHud() {
 views.nexus = async () => {
   $("#view").innerHTML = `<div class="nexus-hud">
     <div class="hud hud-worth" id="hud-worth"></div>
-    <div class="hud hud-inflow"><div class="label">INFLOW</div><div id="inflow"></div></div>
-    <div class="hud-hint hud">HOVER A LIGHT TO READ IT · CLICK TO OPEN · PRESS / TO SEARCH</div></div>`;
+    <div class="hud hud-inflow"><div class="label">Just arrived</div><div id="inflow"></div></div>
+    <div class="hud-hint hud">Drag to turn the tree. Hover a light to read it, click to open it.</div></div>`;
   updateWorthHud();
   if (inflow.length) { const keep = inflow; inflow = []; keep.reverse().forEach(it => arrive({ item: it })); }
 };

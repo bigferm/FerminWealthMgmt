@@ -21,6 +21,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(secrets, "FILE", tmp_path / "secrets.json")
     monkeypatch.setattr(config, "IMPORTS_DIR", tmp_path / "imports")
     monkeypatch.setattr(config, "MODE", "auto")
+    from hub import portfolio
+    portfolio.refresh()
     for k in ("PLAID_CLIENT_ID", "PLAID_SECRET", "PLAID_ACCESS_TOKENS", "ROBINHOOD_USERNAME"):
         monkeypatch.delenv(k, raising=False)
     yield

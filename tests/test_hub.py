@@ -17,6 +17,19 @@ from hub.app import app  # noqa: E402
 from hub.connectors.csv_import import CsvImportConnector  # noqa: E402
 
 
+import pytest  # noqa: E402
+
+from hub import config, portfolio  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def demo_mode(monkeypatch):
+    monkeypatch.setattr(config, "MODE", "demo")  # other test modules may import config first
+    portfolio.refresh()
+    yield
+    portfolio.refresh()
+
+
 def client():
     return TestClient(app)
 
