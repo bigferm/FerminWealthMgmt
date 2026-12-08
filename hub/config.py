@@ -33,10 +33,24 @@ WATCHLIST = [t.strip().upper() for t in env(
 ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY")
 AGENT_MODEL = env("AGENT_MODEL", "claude-opus-5-5")
 AGENT_EFFORT = env("AGENT_EFFORT", "medium")
-AGENT_INTERVALS = {
-    "investing": env_int("AGENT_INTERVAL_INVESTING", 720),
-    "hustle": env_int("AGENT_INTERVAL_HUSTLE", 1440),
-    "brief": env_int("AGENT_INTERVAL_BRIEF", 120),
+# When each agent runs, in market time (Eastern). Format: "mon-fri@07:30, sun@18:00".
+MARKET_TZ = env("MARKET_TZ", "America/New_York")
+HUB_TZ = env("HUB_TZ", "America/Chicago")  # times are shown to you in this zone
+AGENT_SCHEDULES = {
+    "brief": env("AGENT_SCHEDULE_BRIEF", "mon-fri@07:30, mon-fri@16:30"),
+    "investing": env("AGENT_SCHEDULE_INVESTING", "sun@18:00"),
+    "hustle": env("AGENT_SCHEDULE_HUSTLE", "mon@08:00, fri@08:00"),
 }
+# Who the research is for. Keep it general: no account numbers or balances.
+INVESTOR_PROFILE = env("INVESTOR_PROFILE", (
+    "Early-career investor in the US (Central time), starting a job soon with modest monthly savings. "
+    "Long horizon: wants the largest retirement balance possible, favours Roth IRA and low-cost index funds. "
+    "Also wants a few short-term trade ideas with clear risk limits, kept to a small slice of the money. "
+    "Has up to 10 hours a week for a side gig."
+))
+# Where full briefs are saved as markdown. VAULT_PATH (optional) also appends each day's
+# brief to <vault>/Research/Daily briefs/YYYY-MM-DD.md in the Obsidian vault.
+BRIEFS_DIR = Path(env("HUB_BRIEFS_DIR", str(DATA_DIR / "briefs")))
+VAULT_PATH = env("VAULT_PATH")
 # Turn off background jobs (used by tests)
 SCHEDULER_ENABLED = env("HUB_SCHEDULER", "1") != "0"

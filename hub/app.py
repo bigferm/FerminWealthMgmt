@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
 from . import config, connect, connectors, db, portfolio, scheduler, updater
-from .agents.researchers import AGENTS, status as agent_status
+from .agents.researchers import AGENTS, overdue, status as agent_status
 from .market import news, quotes
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -29,7 +29,8 @@ async def lifespan(_app: FastAPI):
         def warm():
             portfolio.snapshot()
             for key, agent in AGENTS.items():
-                if key not in runs:  # first launch: fill the research desk right away
+                # first launch, or a scheduled run was missed while the hub was closed: catch up now
+                if overdue(key, runs.get(key, {}).get("last_run")):
                     agent.run()
         threading.Thread(target=warm, daemon=True).start()
     yield
@@ -144,6 +145,19 @@ def api_run_agent(agent: str):
         raise HTTPException(404, "unknown agent")
     threading.Thread(target=AGENTS[agent].run, daemon=True).start()
     return {"started": agent}
+
+
+@app.get("/api/research/briefs")
+def api_briefs(agent: str | None = None, limit: int = 30):
+    return {"briefs": db.briefs(agent, min(limit, 200))}
+
+
+@app.get("/api/research/briefs/{brief_id}")
+def api_brief(brief_id: int):
+    b = db.brief(brief_id)
+    if not b:
+        raise HTTPException(404, "no such brief")
+    return b
 
 
 @app.post("/api/research/notes/{note_id}/pin")

@@ -17,7 +17,6 @@ const usd = (v, d = 0) => (v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString(
 const pct = v => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
 const cls = v => (v >= 0 ? "up" : "down");
 const ago = ts => { const s = (Date.now() - ts) / 1000; return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`; };
-const every = m => m < 60 ? `every ${m} min` : m === 60 ? "hourly" : m === 720 ? "twice a day" : m === 1440 ? "daily" : m % 1440 === 0 ? `every ${m / 1440} days` : `every ${+(m / 60).toFixed(1)} hours`;
 const VIEW_ORDER = ["nexus", "overview", "portfolio", "markets", "screener", "news", "research", "cashflow", "settings"];
 // Editorial screen heading: index numeral, oversized title whose letters rise in, one quiet line under it
 const vhead = (title, sub = "") => `<header class="vh"><span class="vh-n num">${String(VIEW_ORDER.indexOf(state.view) + 1).padStart(2, "0")}</span>
@@ -283,7 +282,7 @@ views.research = async () => {
     <div class="grid g-3">${res.agents.map(a => `<div class="panel agent-card">
       <div class="panel-h" style="margin:0"><span style="color:${AGENT_COLORS[a.key]}">● ${esc(a.label)}</span><button class="ghost small" data-run="${a.key}" ${setup ? 'disabled title="Sign in to Claude first"' : ""}>Run now</button></div>
       <div class="dim">${esc(a.description)}</div>
-      <div class="status"><span class="${a.status === "ok" ? "up" : a.status === "error" ? "down" : "dim"}">${esc(a.status)}</span> <span class="dim">· ${every(a.interval_min)}${a.last_run ? " · last " + ago(Date.parse(a.last_run)) + " ago" : ""}</span></div>
+      <div class="status"><span class="${a.status === "ok" ? "up" : a.status === "error" ? "down" : "dim"}">${esc(a.status)}</span> <span class="dim">· ${esc(a.schedule || "")}${a.last_run ? " · last " + ago(Date.parse(a.last_run)) + " ago" : ""}</span></div>
       ${setup ? "" : `<div class="dim small">${esc(a.message)}</div>`}</div>`).join("")}</div>
     <div class="chips" style="margin-top:16px">${[["", "All"], ...res.agents.map(a => [a.key, a.label])].map(([k, l]) => `<button class="chip ${state.researchFilter === k ? "on" : ""}" data-filter="${k}">${esc(l)}</button>`).join("")}</div>
     <div class="panel">${res.notes.length ? res.notes.map(n => `<div class="note">

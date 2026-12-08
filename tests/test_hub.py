@@ -3,6 +3,7 @@ import tempfile
 
 os.environ["HUB_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
 os.environ["HUB_SCHEDULER"] = "0"
+os.environ["HUB_BRIEFS_DIR"] = os.path.join(tempfile.mkdtemp(), "briefs")
 os.environ["HUB_OFFLINE"] = "1"
 os.environ["HUB_MODE"] = "demo"
 os.environ["HUB_SECRETS_BACKEND"] = "file"
@@ -93,3 +94,53 @@ def test_dashboard_served():
         r = c.get("/")
         assert r.status_code == 200 and "FERMIN" in r.text
         assert c.get("/static/app.js").status_code == 200
+
+
+def test_schedule_parse_and_catch_up():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from hub.agents import schedule
+    et = ZoneInfo("America/New_York")
+    slots = schedule.parse("mon-fri@07:30, mon-fri@16:30")
+    assert slots[0].days == (0, 1, 2, 3, 4) and slots[0].cron_days == "mon,tue,wed,thu,fri"
+    mon_noon = datetime(2026, 12, 7, 12, 0, tzinfo=et)
+    assert schedule.last_due(slots, et, mon_noon) == datetime(2026, 12, 7, 7, 30, tzinfo=et)
+    assert schedule.next_due(slots, et, mon_noon) == datetime(2026, 12, 7, 16, 30, tzinfo=et)
+    sat = datetime(2026, 12, 12, 9, 0, tzinfo=et)  # weekend: last run was Friday's close
+    assert schedule.last_due(slots, et, sat) == datetime(2026, 12, 11, 16, 30, tzinfo=et)
+    assert schedule.describe(slots, et, ZoneInfo("America/Chicago")).startswith("Mon-Fri 6:30 AM & 3:30 PM")
+    assert schedule.parse("sun@18:00")[0].days == (6,)
+    with pytest.raises(ValueError):
+        schedule.parse("mon@25:00")
+
+
+def test_runs_save_full_briefs(tmp_path, monkeypatch):
+    from hub import config
+    monkeypatch.setattr(llm, "has_credentials", lambda: False)
+    monkeypatch.setattr(config, "BRIEFS_DIR", tmp_path / "briefs")
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    monkeypatch.setattr(config, "VAULT_PATH", str(vault))
+    db.init()
+    agent = AGENTS["brief"]
+    n = agent.run()
+    assert n > 0
+    with client() as c:
+        b = c.get("/api/research/briefs?agent=brief").json()["briefs"][0]
+        full = c.get(f"/api/research/briefs/{b['id']}").json()
+        assert full["markdown"].startswith("## ") and full["file"].endswith("-brief.md")
+        assert c.get("/api/research/briefs/999999").status_code == 404
+        res = c.get("/api/research").json()
+        assert all(a["schedule"] and a["next_run"] for a in res["agents"])
+    assert list((tmp_path / "briefs").glob("*-brief.md"))
+    daily = list((vault / "Research" / "Daily briefs").glob("*.md"))
+    assert daily and "Market Briefing" in daily[0].read_text(encoding="utf-8")
+    assert db.recent_titles("brief")
+
+
+def test_overdue_catch_up():
+    from hub.agents.researchers import overdue
+    assert overdue("brief", None)
+    assert overdue("brief", "2000-01-01T00:00:00+00:00")
+    assert not overdue("brief", "2999-01-01T00:00:00+00:00")

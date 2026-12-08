@@ -2,9 +2,10 @@
 import logging
 
 from apscheduler.schedulers.background import BackgroundScheduler
+from apscheduler.triggers.cron import CronTrigger
 
 from . import config, portfolio
-from .agents.researchers import AGENTS
+from .agents.researchers import AGENTS, slots
 
 log = logging.getLogger(__name__)
 _sched: BackgroundScheduler | None = None
@@ -16,8 +17,11 @@ def start() -> None:
         return
     _sched = BackgroundScheduler(timezone="UTC")
     for key, agent in AGENTS.items():
-        _sched.add_job(agent.run, "interval", minutes=max(5, config.AGENT_INTERVALS.get(key, 360)),
-                       id=f"agent-{key}", coalesce=True, max_instances=1)
+        for i, s in enumerate(slots(key)):
+            # misfire grace: if the PC was asleep at the scheduled time, still run within 3 hours
+            _sched.add_job(agent.run, CronTrigger(day_of_week=s.cron_days, hour=s.hour, minute=s.minute,
+                                                  timezone=config.MARKET_TZ),
+                           id=f"agent-{key}-{i}", coalesce=True, max_instances=1, misfire_grace_time=3 * 3600)
     _sched.add_job(lambda: (portfolio.refresh(), portfolio.snapshot()), "interval", hours=6,
                    id="snapshot", coalesce=True)
     _sched.start()
