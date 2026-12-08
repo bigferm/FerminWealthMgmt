@@ -31,6 +31,7 @@ Keyboard: `1`-`9` switch screens, `/` focuses the command bar, type a ticker (`N
 | 7 | Research Desk | Notes from the three agents, filter, pin, or run an agent now |
 | 8 | Cash Flow | 30-day income, spending by category, transactions |
 | 9 | Connect accounts | Link Robinhood, Schwab, banks (Plaid) or upload a CSV, all in the app |
+| 0 | Trading Feeds | Streaming prices with sparklines, alert rules with pop-ups, US economic calendar and upcoming earnings |
 
 ## Connecting real accounts
 
@@ -48,6 +49,24 @@ Where credentials go: Windows Credential Manager (or macOS Keychain) through `ke
 The server only answers on `127.0.0.1`, rejects requests addressed to any other host name, and refuses write requests that don't come from its own page, so other websites you visit can't reach it.
 
 `HUB_MODE` in `.env`: `auto` (default) uses demo data until something is connected, `demo` always shows demo data, `live` shows only real sources. Values in `.env` still work as a manual alternative to the in-app flow.
+
+## Trading feeds
+
+Press `0` (or type `FEED`, `ALERTS` or `CAL`) for the Trading Feeds screen.
+
+- **Live prices** for your watchlist, your holdings and the main index ETFs, each with a two-minute sparkline. Rows flash green or red on every tick.
+- **Alerts**: a rule for any ticker (or `*` for all of them) on day move %, price above, price below, or a fast move within 5 minutes. A fired alert pops up on whatever screen you're on, shows a count on the menu, and can raise a desktop notification while the tab is in the background. A default rule flags any 3% day move (`FEED_ALERT_MOVE_PCT`).
+- **Calendar**: this week's US economic releases (CPI, jobs, FOMC and so on) with impact, forecast and prior, and earnings dates for what you own and watch over the next 45 days.
+
+Where the prices come from, best first. The status line at the top of the screen says which one is running.
+
+| Source | Set up | Freshness |
+|---|---|---|
+| Finnhub | Free key from finnhub.io, put it in `.env` as `FINNHUB_API_KEY` | Real time, trade by trade, for US stocks, ETFs and crypto. Index levels and mutual funds aren't on the free stream |
+| Yahoo (yfinance) | Nothing | 1-minute bars, polled every `FEED_POLL_SECONDS` (15 by default) |
+| Demo | Nothing | Simulated ticks, used only when no feed is reachable |
+
+The economic calendar comes from the free ForexFactory weekly feed. Earnings come from Finnhub when the key is set, otherwise from Yahoo.
 
 ## The research desk
 

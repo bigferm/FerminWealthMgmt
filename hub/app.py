@@ -10,6 +10,8 @@ from fastapi.staticfiles import StaticFiles
 
 from . import config, connect, connectors, db, portfolio, scheduler
 from .agents.researchers import AGENTS, status as agent_status
+from .feeds.routes import router as feeds_router
+from .feeds.stream import STREAM
 from .market import news, quotes
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -30,6 +32,7 @@ async def lifespan(_app: FastAPI):
                     agent.run()
         threading.Thread(target=warm, daemon=True).start()
     yield
+    STREAM.stop()
     scheduler.stop()
 
 
@@ -264,6 +267,9 @@ def api_disconnect(source: str):
         raise HTTPException(404, "unknown source")
     _guard(flows[source])
     return connect.overview()
+
+
+app.include_router(feeds_router)
 
 
 app.mount("/static", StaticFiles(directory=WEB), name="static")
