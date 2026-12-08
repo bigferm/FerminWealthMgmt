@@ -6,6 +6,7 @@
 <title>Fermin Terminal</title>
 <link rel="stylesheet" href="/static/styles.css">
 <link rel="stylesheet" href="/static/feeds.css">
+<link rel="icon" href="/static/icon.png">
 </head>
 <body>
 <canvas id="world-bg" class="world"></canvas>
@@ -18,33 +19,35 @@
     <input id="cmd-input" placeholder="Ticker or command (NVDA, NEWS, SCREEN…)  press / to focus" spellcheck="false">
     <kbd>GO</kbd>
   </form>
+  <button id="update-btn" class="update hidden" title="">Update ready</button>
   <div class="clock"><span id="mkt-status" class="pill">—</span><span id="clock">--:--:--</span><span class="dim">ET</span></div>
 </header>
 <div class="tape"><div id="tape" class="tape-inner"></div></div>
 
 <div class="shell">
-  <nav class="rail" id="rail">
-    <a data-view="nexus" class="active"><b>1</b>Nexus</a>
-    <a data-view="overview"><b>2</b>Overview</a>
-    <a data-view="portfolio"><b>3</b>Portfolio</a>
-    <a data-view="markets"><b>4</b>Markets</a>
-    <a data-view="screener"><b>5</b>Screener</a>
-    <a data-view="news"><b>6</b>Newswire</a>
-    <a data-view="research"><b>7</b>Research Desk</a>
-    <a data-view="cashflow"><b>8</b>Cash Flow</a>
-    <a data-view="settings"><b>9</b>Connect accounts</a>
-    <a data-view="feeds"><b>0</b>Trading Feeds</a>
+  <nav class="rail" id="rail" aria-label="Screens">
+    <i class="glider" aria-hidden="true"></i>
+    <a href="#nexus" data-view="nexus" class="active"><b>1</b><span>Nexus</span></a>
+    <a href="#overview" data-view="overview"><b>2</b><span>Overview</span></a>
+    <a href="#portfolio" data-view="portfolio"><b>3</b><span>Portfolio</span></a>
+    <a href="#markets" data-view="markets"><b>4</b><span>Markets</span></a>
+    <a href="#screener" data-view="screener"><b>5</b><span>Screener</span></a>
+    <a href="#news" data-view="news"><b>6</b><span>Newswire</span></a>
+    <a href="#research" data-view="research"><b>7</b><span>Research Desk</span></a>
+    <a href="#cashflow" data-view="cashflow"><b>8</b><span>Cash Flow</span></a>
+    <a href="#settings" data-view="settings"><b>9</b><span>Connect accounts</span></a>
+    <a href="#feeds" data-view="feeds"><b>0</b><span>Trading Feeds</span></a>
     <div class="rail-foot">
-      <button id="refresh" class="ghost">↻ Refresh</button>
+      <button id="refresh" class="ghost"><span aria-hidden="true">↻</span> <span class="lbl">Refresh</span></button>
       <div id="mode" class="dim small"></div>
     </div>
   </nav>
-  <main id="view"></main>
+  <main id="view" class="live"></main>
 </div>
 
 </div>
 <div id="drawer" class="drawer hidden">
-  <div class="drawer-head"><div id="drawer-title"></div><button class="ghost" id="drawer-close">✕</button></div>
+  <div class="drawer-head"><div id="drawer-title"></div><button class="ghost" id="drawer-close" aria-label="Close">✕</button></div>
   <div id="drawer-body"></div>
 </div>
 <script src="/static/charts.js"></script>

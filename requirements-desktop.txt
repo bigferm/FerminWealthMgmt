@@ -1,0 +1,2 @@
+# Desktop window for Windows (uses the Microsoft Edge WebView2 runtime built into Windows 10/11)
+pywebview>=5.0

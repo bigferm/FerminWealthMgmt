@@ -20,6 +20,8 @@ HOUSE_RULES = (
 def _portfolio_context() -> str:
     from ..portfolio import summary  # late import avoids a cycle
     s = summary()
+    if not s["accounts"]:
+        return ""
     alloc = ", ".join(f"{a['label']} {a['pct']:.0f}%" for a in s["allocation"])
     top = ", ".join(f"{h['symbol']} {h['weight']:.1f}%" for h in s["top_holdings"][:10])
     return f"Allocation: {alloc}. Top positions by weight: {top}."
@@ -41,9 +43,12 @@ class Agent:
             if llm.has_credentials():
                 sections = llm.split_sections(llm.research(HOUSE_RULES, self.prompt()))
                 mode = "live"
-            else:
+            elif config.MODE == "demo":
                 sections = self.demo_notes()
-                mode = "demo (add ANTHROPIC_API_KEY for live research)"
+                mode = "demo"
+            else:
+                db.record_run(self.key, "needs setup", "Sign in to Claude to start research: run  ant auth login  (or add ANTHROPIC_API_KEY to .env)")
+                return 0
             for title, body in sections:
                 tags = []
                 lines = body.splitlines()
@@ -65,7 +70,7 @@ class InvestingAgent(Agent):
     description = "Durable ideas, rebalancing flags and thesis checks against your portfolio."
 
     def prompt(self) -> str:
-        return (f"Today is {date.today():%B %d, %Y}. My portfolio: {_portfolio_context()}\n"
+        return (f"Today is {date.today():%B %d, %Y}. My portfolio: {_portfolio_context() or 'no accounts connected yet'}\n"
                 "Research and write: (1) one or two long-term (3-10 year) investment ideas with a thesis, "
                 "valuation context and what would break the thesis; (2) any concentration or rebalancing "
                 "concern in my portfolio; (3) one tax-advantaged or low-cost index angle worth considering.")
@@ -133,12 +138,15 @@ class MarketBriefAgent(Agent):
 
 
 AGENTS: dict[str, Agent] = {a.key: a for a in (InvestingAgent(), HustleAgent(), MarketBriefAgent())}
+SAMPLE_TITLES = [t for a in AGENTS.values() for t, _ in a.demo_notes()]
 
 
 def status() -> list[dict]:
     runs = db.runs()
+    # without Claude credentials (and outside demo) nothing can run, so say that up front
+    unready = config.MODE != "demo" and not llm.has_credentials()
     return [{"key": a.key, "label": a.label, "description": a.description,
              "interval_min": config.AGENT_INTERVALS.get(a.key),
              "last_run": runs.get(a.key, {}).get("last_run"),
-             "status": runs.get(a.key, {}).get("status", "never run"),
+             "status": "needs setup" if unready else runs.get(a.key, {}).get("status", "never run"),
              "message": runs.get(a.key, {}).get("message", "")} for a in AGENTS.values()]

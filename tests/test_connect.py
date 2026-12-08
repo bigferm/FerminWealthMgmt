@@ -20,7 +20,9 @@ H = {"X-Hub": "1"}
 def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(secrets, "FILE", tmp_path / "secrets.json")
     monkeypatch.setattr(config, "IMPORTS_DIR", tmp_path / "imports")
-    monkeypatch.setattr(config, "MODE", "auto")
+    monkeypatch.setattr(config, "MODE", "live")
+    from hub import portfolio
+    portfolio.refresh()
     for k in ("PLAID_CLIENT_ID", "PLAID_SECRET", "PLAID_ACCESS_TOKENS", "ROBINHOOD_USERNAME"):
         monkeypatch.delenv(k, raising=False)
     yield
@@ -40,9 +42,11 @@ def test_writes_need_local_header_and_host():
         assert c.get("/api/summary", headers={"host": "evil.example.com"}).status_code == 403
 
 
-def test_csv_upload_switches_to_live():
+def test_starts_empty_then_csv_upload_fills_in():
     with TestClient(app) as c:
-        assert c.get("/api/connect").json()["live"] is False
+        s = c.get("/api/summary").json()
+        assert s["accounts"] == [] and s["net_worth"] == 0  # no sample money in a fresh hub
+        assert c.get("/api/networth/history").json() == []
         csv = b"Date,Description,Amount,Balance\n2026-12-01,Payroll,3000,4200.50\n"
         r = c.post("/api/connect/csv", headers=H, data={"institution": "Chase", "account": "Checking", "kind": "checking"},
                    files={"file": ("x.csv", csv, "text/csv")})
@@ -52,7 +56,7 @@ def test_csv_upload_switches_to_live():
         s = c.get("/api/summary").json()
         assert s["net_worth"] == 4200.5 and s["accounts"][0]["source"] == "csv"
         c.delete("/api/connect/csv/Chase__Checking__checking.csv", headers=H)
-        assert c.get("/api/connect").json()["live"] is False
+        assert c.get("/api/summary").json()["accounts"] == []
 
 
 def test_csv_upload_rejects_bad_type():
@@ -118,3 +122,37 @@ def test_robinhood_flow_routes_2fa_prompt(monkeypatch):
     assert flow.status()["state"] == "connected"
     assert flow.status()["account"] == "me…@example.com"
     assert secrets.get("ROBINHOOD_PASSWORD") == "pw"
+
+
+def test_agents_ask_for_setup_instead_of_sample_notes(monkeypatch):
+    from hub import db
+    from hub.agents import llm
+    from hub.agents.researchers import AGENTS
+    monkeypatch.setattr(llm, "has_credentials", lambda: False)
+    db.init()
+    before = len(db.notes(limit=500))
+    assert AGENTS["hustle"].run() == 0
+    assert len(db.notes(limit=500)) == before
+    assert db.runs()["hustle"]["status"] == "needs setup"
+
+
+def test_purge_sample_data_runs_once():
+    from hub import db
+    from hub.agents.researchers import SAMPLE_TITLES
+    db.init()
+    with db.connect() as c:
+        c.execute("DELETE FROM meta")
+    db.add_note("hustle", SAMPLE_TITLES[0], "sample")
+    db.save_snapshot(200679.0, {})
+    db.purge_sample_data(SAMPLE_TITLES)
+    assert not [n for n in db.notes(limit=500) if n["title"] == SAMPLE_TITLES[0]]
+    assert db.snapshots() == []
+    db.save_snapshot(5000.0, {})
+    db.purge_sample_data(SAMPLE_TITLES)  # second call is a no-op
+    assert len(db.snapshots()) == 1
+
+
+def test_agents_report_needs_setup_before_first_run(monkeypatch):
+    from hub.agents import researchers, llm
+    monkeypatch.setattr(llm, "has_credentials", lambda: False)
+    assert {a["status"] for a in researchers.status()} == {"needs setup"}

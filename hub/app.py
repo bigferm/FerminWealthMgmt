@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
-from . import config, connect, connectors, db, portfolio, scheduler
+from . import config, connect, connectors, db, portfolio, scheduler, updater
 from .agents.researchers import AGENTS, status as agent_status
 from .feeds.routes import router as feeds_router
 from .feeds.stream import STREAM
@@ -21,6 +21,9 @@ WEB = config.ROOT / "web"
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     db.init()
+    if config.MODE != "demo":
+        from .agents.researchers import SAMPLE_TITLES
+        db.purge_sample_data(SAMPLE_TITLES)
     if config.SCHEDULER_ENABLED:
         scheduler.start()
         runs = db.runs()
@@ -75,7 +78,7 @@ def api_refresh():
 @app.get("/api/networth/history")
 def api_networth_history():
     snaps = db.snapshots()
-    if config.MODE != "live" and len(snaps) < 5:
+    if config.MODE == "demo" and len(snaps) < 5:
         return _demo_history(portfolio.summary()["net_worth"])
     return snaps
 
@@ -150,6 +153,20 @@ def api_run_agent(agent: str):
 def api_pin(note_id: int, pinned: bool = True):
     db.set_pinned(note_id, pinned)
     return {"ok": True}
+
+
+# ---------- app updates from the project's GitHub branch ----------
+@app.get("/api/update")
+def api_update_status(force: bool = False):
+    return updater.status(force)
+
+
+@app.post("/api/update")
+def api_update_apply():
+    try:
+        return updater.apply()
+    except Exception as exc:
+        raise HTTPException(400, f"Update failed: {exc}") from exc
 
 
 # ---------- account connections ----------

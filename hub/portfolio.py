@@ -85,4 +85,6 @@ def summary() -> dict:
 
 def snapshot() -> None:
     s = summary()
+    if not s["accounts"]:
+        return  # nothing connected yet
     db.save_snapshot(s["net_worth"], {"assets": s["assets"], "liabilities": s["liabilities"]})

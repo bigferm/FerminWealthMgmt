@@ -96,7 +96,7 @@ const Feeds = (() => {
     const rows = [...S.rows.values()].filter(passes).sort((a, b) =>
       S.filter === "movers" ? Math.abs(b.change_pct) - Math.abs(a.change_pct) : a.symbol.startsWith("^") - b.symbol.startsWith("^") || a.symbol.localeCompare(b.symbol));
     tb.innerHTML = rows.length ? rows.map(r => `
-      <tr class="click" data-row="${esc(r.symbol)}" data-sym="${esc(r.symbol)}">
+      <tr class="click" data-row="${esc(r.symbol)}">
         <td class="sym">${esc(r.symbol)}${S.holdings.has(r.symbol) ? ' <span class="tag">own</span>' : ""}</td>
         <td><canvas width="120" height="26"></canvas></td>
         <td class="r num px">${fmt(r.price)}</td>
@@ -136,12 +136,12 @@ const Feeds = (() => {
     rl.querySelectorAll("[data-rule]").forEach(cb => cb.addEventListener("change", async () => { await post(`/api/feeds/rules/${cb.dataset.rule}/enabled?enabled=${cb.checked}`); loadAlerts(); }));
     rl.querySelectorAll("[data-del]").forEach(b => b.addEventListener("click", async () => { await del(`/api/feeds/rules/${b.dataset.del}`); loadAlerts(); }));
     hl.innerHTML = hist.map(a => `
-      <div class="alert-row ${a.seen ? "" : "new"}" data-sym="${esc(a.symbol)}">
+      <div class="alert-row ${a.seen ? "" : "new"}" data-fsym="${esc(a.symbol)}">
         <span class="num ${cls(a.change_pct)}">${pct(a.change_pct)}</span>
         <span>${esc(a.message)}</span>
         <span class="dim small">${ago(Date.parse(a.created_at))}</span>
       </div>`).join("") || '<div class="empty">No alerts have fired yet. They show up here and as pop-ups on any screen.</div>';
-    hl.querySelectorAll("[data-sym]").forEach(r => r.addEventListener("click", () => openQuote(r.dataset.sym)));
+    hl.querySelectorAll("[data-fsym]").forEach(r => r.addEventListener("click", () => openQuote(r.dataset.fsym)));
     if (hist.some(a => !a.seen)) { await post("/api/feeds/alerts/seen"); }
     S.unseen = 0; paintBadge();
   }
@@ -176,7 +176,7 @@ const Feeds = (() => {
     lastDay = "";
     const earn = earnings.map(e => {
       const d = day(e.date), head = d !== lastDay ? `<tr class="cal-day"><td colspan="3">${esc(d)}</td></tr>` : ""; lastDay = d;
-      return `${head}<tr class="click" data-sym="${esc(e.symbol)}"><td class="sym">${esc(e.symbol)}${S.holdings.has(e.symbol) ? ' <span class="tag">own</span>' : ""}</td>
+      return `${head}<tr class="click" data-fsym="${esc(e.symbol)}"><td class="sym">${esc(e.symbol)}${S.holdings.has(e.symbol) ? ' <span class="tag">own</span>' : ""}</td>
         <td class="dim small">${esc(e.when)}</td><td class="r num">${e.eps_estimate != null ? "EPS est " + Number(e.eps_estimate).toFixed(2) : ""}</td></tr>`;
     }).join("");
     el.innerHTML = `
@@ -184,7 +184,7 @@ const Feeds = (() => {
         <div class="cal-scroll"><table><tbody>${econ || '<tr><td class="empty">No releases this week.</td></tr>'}</tbody></table></div></div>
       <div class="panel"><div class="panel-h">Earnings · next 45 days${demo(earnings)} <span class="dim small">your holdings and watchlist</span></div>
         <div class="cal-scroll"><table><tbody>${earn || '<tr><td class="empty">No earnings for your tickers in the window.</td></tr>'}</tbody></table></div></div>`;
-    el.querySelectorAll("[data-sym]").forEach(r => r.addEventListener("click", () => openQuote(r.dataset.sym)));
+    el.querySelectorAll("[data-fsym]").forEach(r => r.addEventListener("click", () => openQuote(r.dataset.fsym)));
   }
 
   // ---------- view ----------
@@ -196,7 +196,7 @@ const Feeds = (() => {
     S.watch = new Set((await api("/api/market/watchlist").catch(() => [])).map(q => q.symbol));
     const notify = window.Notification && Notification.permission !== "granted"
       ? '<button class="ghost" id="feeds-notify">Desktop alerts</button>' : "";
-    $("#view").innerHTML = `
+    $("#view").innerHTML = `${vhead("Trading Feeds", "live prices, alerts and the market calendar")}
       <div class="feeds-head"><div id="feeds-status"></div><div class="tools">${notify}</div></div>
       <div class="grid g-21">
         <div class="panel" id="feeds-board">
@@ -232,6 +232,8 @@ const Feeds = (() => {
 
   function init() {
     views.feeds = view;
+    if (!VIEW_ORDER.includes("feeds")) VIEW_ORDER.push("feeds");
+    TITLES.feeds = "Trading Feeds";
     Object.assign(COMMANDS, { FEED: "feeds", FEEDS: "feeds", LIVE: "feeds", ALERT: "feeds", ALERTS: "feeds", CAL: "feeds", EARN: "feeds", ECO: "feeds" });
     document.addEventListener("keydown", e => {
       if (e.key === "0" && !["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) go("feeds");

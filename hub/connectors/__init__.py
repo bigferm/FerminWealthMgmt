@@ -17,12 +17,8 @@ def live_connectors() -> list[Connector]:
 
 
 def live_mode() -> bool:
-    """demo: always mock data. live: real sources only. auto (default): real once anything is connected."""
-    if config.MODE == "demo":
-        return False
-    if config.MODE == "live":
-        return True
-    return any(c.available() for c in live_connectors())
+    """Real accounts only (empty until you connect something). HUB_MODE=demo shows sample data instead."""
+    return config.MODE != "demo"
 
 
 def active_connectors() -> list[Connector]:
