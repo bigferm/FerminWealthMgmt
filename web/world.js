@@ -29,6 +29,22 @@ const World = (() => {
   // camera
   const CAM = { dist: 1380, height: 320, f: 1, cx: 0, cy: 0 };
   let cosY = 1, sinY = 0;
+  // Every screen has its own camera shot, so changing screens is a camera move through the
+  // same world rather than a page swap. shift moves the tree sideways (fraction of the stage
+  // width), yaw turns it, zoom is the player's own scroll-wheel dolly on the Nexus.
+  const SHOTS = {
+    nexus: { dist: 1380, height: 320, yaw: 0, shift: 0 },
+    overview: { dist: 1750, height: 520, yaw: 0.55, shift: 0.24 },
+    portfolio: { dist: 980, height: 600, yaw: -0.7, shift: 0.26 },
+    markets: { dist: 1150, height: 260, yaw: 1.4, shift: 0.24 },
+    screener: { dist: 1300, height: 420, yaw: 2.1, shift: 0.26 },
+    news: { dist: 2100, height: 820, yaw: -1.3, shift: 0.22 },
+    research: { dist: 820, height: 760, yaw: 0.9, shift: 0.24 },
+    cashflow: { dist: 1000, height: 70, yaw: -2.0, shift: 0.24 },
+    settings: { dist: 1150, height: 30, yaw: 2.8, shift: 0.26 },
+  };
+  const shot = { ...SHOTS.nexus, dist: 3600, height: 1500, yaw: -0.9 }; // the opening: we descend from high above
+  let aim = SHOTS.nexus, zoom = 1, moving = true;
 
   let seed = 7;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
@@ -60,6 +76,16 @@ const World = (() => {
       if (click && hover && hover.item) onPick(hover.item);
     });
     fx.addEventListener("pointerleave", () => { hover = null; });
+    // the Nexus is playable: scroll to dolly in and out, arrow keys to walk around the tree
+    fx.addEventListener("wheel", e => { if (!focus) return; e.preventDefault(); zoom = Math.max(0.55, Math.min(1.7, zoom * (1 + e.deltaY * 0.0012))); moving = true; }, { passive: false });
+    addEventListener("keydown", e => {
+      if (!focus || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+      if (e.key === "ArrowLeft") yaw -= 0.22; else if (e.key === "ArrowRight") yaw += 0.22;
+      else if (e.key === "ArrowUp") zoom = Math.max(0.55, zoom * 0.9); else if (e.key === "ArrowDown") zoom = Math.min(1.7, zoom * 1.1);
+      else return;
+      e.preventDefault(); moving = true;
+    });
+    if (reduced) Object.assign(shot, SHOTS.nexus);
     resize();
     requestAnimationFrame(loop);
   }
@@ -69,7 +95,7 @@ const World = (() => {
     for (const c of [bg, fx]) { c.width = W * dpr; c.height = H * dpr; c.style.width = W + "px"; c.style.height = H + "px"; }
     bctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     CAM.f = Math.min(H * 0.95, (W - inset) * 0.62);
-    CAM.cx = inset + (W - inset) / 2; CAM.cy = H * 0.62;
+    CAM.cy = H * 0.62; placeCamera();
     paintSky();
     if (!segs.length) grow();
   }
@@ -399,13 +425,14 @@ const World = (() => {
     requestAnimationFrame(loop);
     if (document.hidden) { last = now; return; }
     frame++;
-    if (!focus && frame % 2) return; // half rate while it's only a backdrop
+    if (!focus && !moving && frame % 2) return; // half rate while it's only a still backdrop
     const dt = Math.min(64, now - last); last = now;
+    steer(dt);
     if (!drag) yaw += yawVel * dt / 1000 * (focus ? 1 : 0.6);
     // the camera leans slightly toward the pointer for parallax
     const targetPitch = focus && !reduced ? ((mouse.y / H) - 0.5) * 0.5 : 0;
     pitch += (targetPitch - pitch) * 0.04;
-    cosY = Math.cos(yaw); sinY = Math.sin(yaw);
+    cosY = Math.cos(yaw + shot.yaw); sinY = Math.sin(yaw + shot.yaw);
     ctx.clearRect(0, 0, W, H);
     drawStars(now);
     drawMeteors(dt);
@@ -422,7 +449,37 @@ const World = (() => {
     if (!focus && Math.random() < 0.012) pulseFrom(STREAMS[(Math.random() * STREAMS.length) | 0].key, null, { quiet: true, size: 1.5 });
   }
 
-  function setFocus(on) { focus = on; document.body.classList.toggle("nexus", on); }
+  function placeCamera() {
+    CAM.dist = shot.dist * (focus ? zoom : 1); CAM.height = shot.height;
+    CAM.cx = inset + (W - inset) * (0.5 + shot.shift);
+  }
 
-  return { init, setData, pulseFrom, setFocus, STREAMS };
+  // ease the camera toward the current screen's shot; critically damped, so it never overshoots
+  function steer(dt) {
+    if (!moving) return;
+    const k = reduced ? 1 : 1 - Math.exp(-dt / 520);
+    let still = true;
+    for (const key of ["dist", "height", "yaw", "shift"]) {
+      const d = aim[key] - shot[key];
+      shot[key] += d * k;
+      if (Math.abs(d) > (key === "shift" || key === "yaw" ? 0.0005 : 0.5)) still = false;
+    }
+    placeCamera(); paintSky();
+    if (still && !drag) moving = false;
+  }
+
+  function travel(view) {
+    const next = SHOTS[view] || SHOTS.overview;
+    if (next === aim) return;
+    aim = next; moving = true;
+    if (view !== "nexus") zoom = 1;
+    // a surge of light runs down the tree as the camera moves
+    if (!reduced && tips.length) for (let i = 0; i < 5; i++) setTimeout(() => pulseFrom(STREAMS[(Math.random() * STREAMS.length) | 0].key, null, { quiet: true, size: 2.6, speed: 2.4 }), i * 90);
+  }
+
+  function setInset(px) { if (px !== inset) { inset = px; if (W) resize(); } }
+
+  function setFocus(on) { focus = on; document.body.classList.toggle("nexus", on); moving = true; }
+
+  return { init, setData, pulseFrom, setFocus, travel, setInset, STREAMS };
 })();

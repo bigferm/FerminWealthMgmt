@@ -150,3 +150,9 @@ def test_purge_sample_data_runs_once():
     db.save_snapshot(5000.0, {})
     db.purge_sample_data(SAMPLE_TITLES)  # second call is a no-op
     assert len(db.snapshots()) == 1
+
+
+def test_agents_report_needs_setup_before_first_run(monkeypatch):
+    from hub.agents import researchers, llm
+    monkeypatch.setattr(llm, "has_credentials", lambda: False)
+    assert {a["status"] for a in researchers.status()} == {"needs setup"}

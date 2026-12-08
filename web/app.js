@@ -1,7 +1,12 @@
 // Fermin Terminal front end. Plain JS, no build step.
 const $ = (s, r = document) => r.querySelector(s);
 const api = async (path, opts = {}) => {
-  const r = await fetch(path, { ...opts, headers: { "X-Hub": "1", ...(opts.headers || {}) } });
+  // reads give up after 20s so a slow data source shows an error with Retry instead of a blank screen
+  const ctl = !opts.method ? new AbortController() : null, timer = ctl && setTimeout(() => ctl.abort(), 20000);
+  let r;
+  try { r = await fetch(path, { ...opts, signal: ctl?.signal, headers: { "X-Hub": "1", ...(opts.headers || {}) } }); }
+  catch (e) { throw new Error(e.name === "AbortError" ? "the data source took too long to answer" : "the hub isn't answering"); }
+  finally { clearTimeout(timer); }
   if (!r.ok) { let m = `${r.status}`; try { m = (await r.json()).detail || m; } catch (_) {} throw new Error(m); }
   return r.json();
 };
@@ -12,6 +17,12 @@ const usd = (v, d = 0) => (v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString(
 const pct = v => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
 const cls = v => (v >= 0 ? "up" : "down");
 const ago = ts => { const s = (Date.now() - ts) / 1000; return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`; };
+const every = m => m < 60 ? `every ${m} min` : m === 60 ? "hourly" : m === 720 ? "twice a day" : m === 1440 ? "daily" : m % 1440 === 0 ? `every ${m / 1440} days` : `every ${+(m / 60).toFixed(1)} hours`;
+const VIEW_ORDER = ["nexus", "overview", "portfolio", "markets", "screener", "news", "research", "cashflow", "settings"];
+// Editorial screen heading: index numeral, oversized title whose letters rise in, one quiet line under it
+const vhead = (title, sub = "") => `<header class="vh"><span class="vh-n num">${String(VIEW_ORDER.indexOf(state.view) + 1).padStart(2, "0")}</span>
+  <h1 aria-label="${esc(title)}">${(() => { let i = 0; return title.split(" ").map(w => `<span class="w" aria-hidden="true">${[...w].map(c => `<span style="--c:${i++}">${esc(c)}</span>`).join("")}</span>`).join(" "); })()}</h1>
+  ${sub ? `<p class="vh-sub">${sub}</p>` : ""}</header>`;
 const AGENT_COLORS = { investing: "#5aa9ff", hustle: "#2bd486", brief: "#ffb224" };
 
 const state = { view: "nexus", summary: null, researchFilter: "", screener: { sort: "change_pct", desc: true } };
@@ -38,11 +49,21 @@ async function loadTape() {
 
 function go(view) {
   if (!views[view]) return;
+  const changed = view !== state.view;
   state.view = view;
-  document.querySelectorAll("#rail a").forEach(a => a.classList.toggle("active", a.dataset.view === view));
+  document.querySelectorAll("#rail a").forEach(a => { const on = a.dataset.view === view; a.classList.toggle("active", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
+  moveGlider();
   if (location.hash.slice(1) !== view) history.replaceState(null, "", "#" + view);
   World.setFocus(view === "nexus");
-  render();
+  World.travel(view);
+  render(changed);
+}
+
+// the active marker slides between rail items instead of jumping
+function moveGlider() {
+  const a = $("#rail a.active"), g = $("#rail .glider");
+  if (!a || !g) return;
+  g.style.transform = `translateY(${a.offsetTop}px)`; g.style.height = a.offsetHeight + "px";
 }
 
 const COMMANDS = { NEWS: "news", N: "news", SCREEN: "screener", EQS: "screener", PORT: "portfolio", PF: "portfolio",
@@ -62,8 +83,13 @@ document.addEventListener("keydown", e => {
   const n = parseInt(e.key, 10); const links = [...document.querySelectorAll("#rail a")];
   if (n >= 1 && n <= links.length) go(links[n - 1].dataset.view);
 });
-$("#rail").addEventListener("click", e => { const a = e.target.closest("a[data-view]"); if (a) go(a.dataset.view); });
-$("#refresh").addEventListener("click", async () => { $("#refresh").textContent = "…"; await api("/api/refresh", { method: "POST" }); state.summary = null; await Promise.all([render(), loadTape()]); $("#refresh").textContent = "↻ Refresh"; });
+$("#rail").addEventListener("click", e => { const a = e.target.closest("a[data-view]"); if (a) { e.preventDefault(); go(a.dataset.view); } });
+$("#refresh").addEventListener("click", async () => {
+  const lbl = $("#refresh .lbl"), btn = $("#refresh");
+  btn.disabled = true; lbl.textContent = "Refreshing…";
+  try { await api("/api/refresh", { method: "POST" }); state.summary = null; await Promise.all([render(), loadTape()]); }
+  finally { btn.disabled = false; lbl.textContent = "Refresh"; }
+});
 $("#drawer-close").addEventListener("click", closeDrawer);
 function closeDrawer() { $("#drawer").classList.add("hidden"); }
 
@@ -110,28 +136,29 @@ const views = {};
 const emptyAccounts = (what) => `<div class="panel empty-state">
   <h2>Connect an account to see ${what}</h2>
   <p class="dim">Link Robinhood, Schwab, your banks, or upload a statement. Your real balances, holdings and spending show up here as soon as one is connected.</p>
-  <button class="btn" data-go="settings">Connect an account</button></div>`;
+  <a class="btn" href="#settings">Connect an account</a></div>`;
 
 views.overview = async () => {
-  const [s, hist, idx, res, newsItems] = await Promise.all([summary(), api("/api/networth/history"), api("/api/market/indices"), api("/api/research?limit=6"), api("/api/news?limit=8")]);
+  const opt = (p, empty) => p.catch(() => empty); // side panels are optional; the overview still opens without them
+  const [s, hist, idx, res, newsItems] = await Promise.all([summary(), opt(api("/api/networth/history"), []), opt(api("/api/market/indices"), []), opt(api("/api/research?limit=6"), { notes: [] }), opt(api("/api/news?limit=8"), [])]);
   const v = $("#view");
   if (!s.accounts.length) {
-    v.innerHTML = `<h1>Overview <span class="dim">${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span></h1>
+    v.innerHTML = `${vhead("Overview", `${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}`)}
       ${emptyAccounts("your net worth")}
       <div class="grid g-3" style="margin-top:14px">
         <div class="panel"><div class="panel-h">Markets</div>${idx.map(q => `<div class="list-row"><span>${esc(q.name)}</span><span class="num">${q.price.toLocaleString()} <span class="${cls(q.change_pct)}">${pct(q.change_pct)}</span></span></div>`).join("")}</div>
-        <div class="panel"><div class="panel-h">Research desk <a class="amber small" data-go="research">open</a></div>${res.notes.length ? res.notes.map(n => `<div class="list-row" style="display:block"><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}</div>`).join("") : '<div class="empty">No research yet. See the Research Desk to turn it on.</div>'}</div>
-        <div class="panel"><div class="panel-h">Headlines <a class="amber small" data-go="news">open</a></div>${newsItems.map(n => `<div class="list-row" style="display:block"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="dim small">${esc(n.source)}</div></div>`).join("")}</div>
+        <div class="panel"><div class="panel-h">Research desk <a class="amber small" href="#research">Open</a></div>${res.notes.length ? res.notes.map(n => `<div class="list-row" style="display:block"><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}</div>`).join("") : '<div class="empty">No research yet. See the Research Desk to turn it on.</div>'}</div>
+        <div class="panel"><div class="panel-h">Headlines <a class="amber small" href="#news">Open</a></div>${newsItems.map(n => `<div class="list-row" style="display:block"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="dim small">${esc(n.source)}</div></div>`).join("")}</div>
       </div>`;
     return;
   }
   v.innerHTML = `
-    <h1>Overview <span class="dim">${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span></h1>
+    ${vhead("Overview", `${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}`)}
     ${s.errors.length ? `<div class="panel" style="border-color:#ff546866;margin-bottom:14px"><span class="down">Some sources failed:</span> ${s.errors.map(esc).join(" · ")}</div>` : ""}
     <div class="grid g-4">
-      <div class="panel kpi hero"><div class="label">Net worth</div><div class="value num">${usd(s.net_worth)}</div><div class="sub dim">${s.accounts.length} accounts · ${s.institutions.length} institutions</div></div>
+      <div class="panel kpi hero"><div class="label">Net worth</div><div class="value num" data-count="${s.net_worth}">${usd(s.net_worth)}</div><div class="sub dim">${s.accounts.length} accounts · ${s.institutions.length} institutions</div></div>
       <div class="panel kpi"><div class="label">Today</div><div class="value num ${cls(s.day_change)}">${s.day_change >= 0 ? "+" : ""}${usd(s.day_change)}</div><div class="sub ${cls(s.day_change_pct)}">${pct(s.day_change_pct)} on invested</div></div>
-      <div class="panel kpi"><div class="label">Invested</div><div class="value num">${usd(s.invested)}</div><div class="sub dim">across brokerage + retirement</div></div>
+      <div class="panel kpi"><div class="label">Invested</div><div class="value num" data-count="${s.invested}">${usd(s.invested)}</div><div class="sub dim">across brokerage + retirement</div></div>
       <div class="panel kpi"><div class="label">30-day cash flow</div><div class="value num ${cls(s.cashflow.net)}">${usd(s.cashflow.net)}</div><div class="sub dim">in ${usd(s.cashflow.in)} · out ${usd(-s.cashflow.out)}</div></div>
     </div>
     <div class="grid g-21" style="margin-top:14px">
@@ -140,8 +167,8 @@ views.overview = async () => {
     </div>
     <div class="grid g-3" style="margin-top:14px">
       <div class="panel"><div class="panel-h">Markets</div>${idx.map(q => `<div class="list-row"><span>${esc(q.name)}</span><span class="num">${q.price.toLocaleString()} <span class="${cls(q.change_pct)}">${pct(q.change_pct)}</span></span></div>`).join("")}</div>
-      <div class="panel"><div class="panel-h">Research desk <a class="amber small" data-go="research">open →</a></div>${res.notes.length ? res.notes.map(n => `<div class="list-row" style="display:block"><div><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}</div></div>`).join("") : '<div class="empty">Agents are warming up…</div>'}</div>
-      <div class="panel"><div class="panel-h">Headlines <a class="amber small" data-go="news">open →</a></div>${newsItems.map(n => `<div class="list-row" style="display:block"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="dim small">${esc(n.source)}</div></div>`).join("")}</div>
+      <div class="panel"><div class="panel-h">Research desk <a class="amber small" href="#research">Open →</a></div>${res.notes.length ? res.notes.map(n => `<div class="list-row" style="display:block"><div><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}</div></div>`).join("") : '<div class="empty">Agents are warming up…</div>'}</div>
+      <div class="panel"><div class="panel-h">Headlines <a class="amber small" href="#news">Open →</a></div>${newsItems.map(n => `<div class="list-row" style="display:block"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="dim small">${esc(n.source)}</div></div>`).join("")}</div>
     </div>
     <div class="panel" style="margin-top:14px"><div class="panel-h">Top holdings</div>${holdingsTable(s.top_holdings.slice(0, 8))}</div>`;
   const pts = hist.length > 1 ? hist.map(h => ({ x: h.taken_at.slice(0, 10), y: h.net_worth })) : [{ x: "start", y: s.net_worth }, { x: "now", y: s.net_worth }];
@@ -165,12 +192,12 @@ function holdingsTable(rows) {
 
 views.portfolio = async () => {
   const s = await summary();
-  if (!s.accounts.length) { $("#view").innerHTML = `<h1>Portfolio</h1>${emptyAccounts("your holdings")}`; return; }
+  if (!s.accounts.length) { $("#view").innerHTML = `${vhead("Portfolio")}${emptyAccounts("your holdings")}`; return; }
   const groups = {};
   s.accounts.forEach(a => (groups[a.institution] ||= []).push(a));
   $("#view").innerHTML = `
-    <h1>Portfolio <span class="dim">every account, one view</span></h1>
-    <div class="grid g-4">${s.institutions.map(i => `<div class="panel kpi"><div class="label">${esc(i.name)}</div><div class="value num ${i.balance < 0 ? "down" : ""}">${usd(i.balance)}</div></div>`).join("")}</div>
+    ${vhead("Portfolio", `every account, one view`)}
+    <div class="grid g-4">${s.institutions.map(i => `<div class="panel kpi"><div class="label">${esc(i.name)}</div><div class="value num ${i.balance < 0 ? "down" : ""}" data-count="${i.balance}">${usd(i.balance)}</div></div>`).join("")}</div>
     <div class="grid g-21" style="margin-top:14px">
       <div class="panel"><div class="panel-h">All holdings (combined)</div>${holdingsTable(s.top_holdings)}</div>
       <div class="panel"><div class="panel-h">Allocation</div><div id="alloc" style="display:grid;place-items:center"></div><div class="legend" id="alloc-legend" style="margin-top:12px"></div></div>
@@ -187,7 +214,7 @@ views.markets = async () => {
   const [idx, wl, heat] = await Promise.all([api("/api/market/indices"), api("/api/market/watchlist"), api("/api/market/heatmap")]);
   const heatColor = c => { const a = Math.min(Math.abs(c) / 3, 1); return c >= 0 ? `rgba(43,212,134,${0.15 + a * 0.6})` : `rgba(255,84,104,${0.15 + a * 0.6})`; };
   $("#view").innerHTML = `
-    <h1>Markets <span class="dim">${esc(idx[0]?.source || "")}</span></h1>
+    ${vhead("Markets", `${esc(idx[0]?.source || "")}`)}
     <div class="grid g-4">${idx.slice(0, 8).map(q => `<div class="panel kpi click" data-sym="${esc(q.symbol)}" style="cursor:pointer"><div class="label">${esc(q.name)}</div><div class="value num" style="font-size:20px">${q.price.toLocaleString()}</div><div class="sub ${cls(q.change_pct)}">${pct(q.change_pct)}</div></div>`).join("")}</div>
     <div class="grid g-21" style="margin-top:14px">
       <div class="panel"><div class="panel-h">Sector heatmap <span class="dim small">large caps, day change</span></div><div class="heat">
@@ -205,7 +232,7 @@ views.screener = async () => {
   const sectors = ["", "Technology", "Communication", "Consumer Cyclical", "Consumer Defensive", "Financials", "Healthcare", "Energy"];
   const head = (k, label, r) => `<th class="sortable ${r ? "r" : ""}" data-sort="${k}">${label}${f.sort === k ? (f.desc ? " ▼" : " ▲") : ""}</th>`;
   $("#view").innerHTML = `
-    <h1>Screener <span class="dim">${rows.length} matches</span></h1>
+    ${vhead("Screener", `${rows.length} matches`)}
     <div class="panel"><form class="filters" id="scr">
       <label>Sector<select class="f" name="sector" style="width:170px">${sectors.map(s => `<option ${f.sector === s ? "selected" : ""} value="${s}">${s || "Any"}</option>`).join("")}</select></label>
       <label>Min chg %<input class="f" name="min_change" type="number" step="0.1" value="${f.min_change ?? ""}"></label>
@@ -238,7 +265,7 @@ views.news = async () => {
   const sources = [...new Set(items.map(i => i.source))];
   const pick = state.newsSource || "";
   $("#view").innerHTML = `
-    <h1>Newswire <span class="dim">${items.length} headlines · refreshes every 10 min</span></h1>
+    ${vhead("Newswire", `${items.length} headlines · refreshes every 10 min`)}
     <div class="chips">${["", ...sources].map(s => `<button class="chip ${pick === s ? "on" : ""}" data-src="${esc(s)}">${esc(s || "All")}</button>`).join("")}</div>
     <div class="panel">${items.filter(i => !pick || i.source === pick).map(n => `<div class="news-item"><span class="num dim">${n.ts ? ago(n.ts * 1000) : ""}</span><span class="src">${esc(n.source)}</span><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a></div>`).join("")}</div>`;
   document.querySelectorAll("[data-src]").forEach(b => b.addEventListener("click", () => { state.newsSource = b.dataset.src; render(); }));
@@ -246,18 +273,23 @@ views.news = async () => {
 
 views.research = async () => {
   const res = await api(`/api/research?limit=100${state.researchFilter ? "&agent=" + state.researchFilter : ""}`);
+  const setup = res.agents.some(a => a.status === "needs setup");
   $("#view").innerHTML = `
-    <h1>Research Desk <span class="dim">agents run on a schedule, 24/7 while the hub is up</span></h1>
+    ${vhead("Research Desk", setup ? "Off until it's signed in to Claude" : "Agents run on a schedule, around the clock while the app is open")}
+    ${setup ? `<div class="panel setup"><h2>Turn on the research agents</h2>
+      <p class="dim">The agents use Claude to research the web. Sign in once in Git Bash, then restart the app:</p>
+      <div class="code">ant auth login</div>
+      <p class="dim small">Or put <span class="num">ANTHROPIC_API_KEY=…</span> in the hub's <span class="num">.env</span> file.</p></div>` : ""}
     <div class="grid g-3">${res.agents.map(a => `<div class="panel agent-card">
-      <div class="panel-h" style="margin:0"><span style="color:${AGENT_COLORS[a.key]}">● ${esc(a.label)}</span><button class="ghost small" data-run="${a.key}">Run now</button></div>
+      <div class="panel-h" style="margin:0"><span style="color:${AGENT_COLORS[a.key]}">● ${esc(a.label)}</span><button class="ghost small" data-run="${a.key}" ${setup ? 'disabled title="Sign in to Claude first"' : ""}>Run now</button></div>
       <div class="dim">${esc(a.description)}</div>
-      <div class="status"><span class="${a.status === "ok" ? "up" : a.status === "error" ? "down" : "dim"}">${esc(a.status)}</span> <span class="dim">· every ${a.interval_min} min${a.last_run ? " · last " + ago(Date.parse(a.last_run)) + " ago" : ""}</span></div>
-      <div class="dim small">${esc(a.message)}</div></div>`).join("")}</div>
+      <div class="status"><span class="${a.status === "ok" ? "up" : a.status === "error" ? "down" : "dim"}">${esc(a.status)}</span> <span class="dim">· ${every(a.interval_min)}${a.last_run ? " · last " + ago(Date.parse(a.last_run)) + " ago" : ""}</span></div>
+      ${setup ? "" : `<div class="dim small">${esc(a.message)}</div>`}</div>`).join("")}</div>
     <div class="chips" style="margin-top:16px">${[["", "All"], ...res.agents.map(a => [a.key, a.label])].map(([k, l]) => `<button class="chip ${state.researchFilter === k ? "on" : ""}" data-filter="${k}">${esc(l)}</button>`).join("")}</div>
     <div class="panel">${res.notes.length ? res.notes.map(n => `<div class="note">
       <h3><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}<button class="pin ${n.pinned ? "on" : ""}" data-pin="${n.id}" data-on="${n.pinned}" title="Pin">★</button></h3>
       <div class="meta">${new Date(n.created_at).toLocaleString()} ${n.tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</div>
-      <div class="body">${esc(n.body)}</div></div>`).join("") : '<div class="empty">No notes yet. Hit "Run now" on an agent.</div>'}</div>
+      <div class="body">${esc(n.body)}</div></div>`).join("") : '<div class="empty">No notes yet. Hit "Run now" on an agent, or wait for its next scheduled run.</div>'}</div>
     <div class="dim small" style="margin-top:10px">Research only, not financial advice. Agents never place trades.</div>`;
   document.querySelectorAll("[data-run]").forEach(b => b.addEventListener("click", async () => {
     b.textContent = "Running…"; b.disabled = true;
@@ -270,13 +302,13 @@ views.research = async () => {
 
 views.cashflow = async () => {
   const s = await summary();
-  if (!s.accounts.length) { $("#view").innerHTML = `<h1>Cash Flow</h1>${emptyAccounts("your income and spending")}`; return; }
+  if (!s.accounts.length) { $("#view").innerHTML = `${vhead("Cash Flow")}${emptyAccounts("your income and spending")}`; return; }
   const cats = s.cashflow.categories;
   const byDay = {};
   s.transactions.forEach(t => { if (t.amount < 0) byDay[t.date] = (byDay[t.date] || 0) - t.amount; });
   const days = Object.keys(byDay).sort().slice(-30);
   $("#view").innerHTML = `
-    <h1>Cash Flow <span class="dim">last 30 days</span></h1>
+    ${vhead("Cash Flow", `last 30 days`)}
     <div class="grid g-3">
       <div class="panel kpi"><div class="label">Money in</div><div class="value num up">${usd(s.cashflow.in)}</div></div>
       <div class="panel kpi"><div class="label">Money out</div><div class="value num down">${usd(-s.cashflow.out)}</div></div>
@@ -302,7 +334,7 @@ views.settings = async () => {
       ${st !== "idle" ? `<button class="ghost" data-disconnect="${key}">Disconnect</button>` : ""}</div>
     </div>`;
   $("#view").innerHTML = `
-    <h1>Connect accounts</h1>
+    ${vhead("Connect accounts")}
     <p class="dim" style="margin:-6px 0 16px">Link your accounts to bring in your real balances, holdings and spending. Credentials are saved in your ${esc(c.vault)} on this computer and are only ever sent to the institution itself. Every connection is read-only: nothing here can place trades or move money.</p>
     <div class="grid g-2">
       ${card("robinhood", "R", "Robinhood", "Stocks, ETFs, crypto and cash", c.robinhood.state, c.robinhood.account ? `Signed in as <span class="num">${esc(c.robinhood.account)}</span>` : "")}
@@ -323,8 +355,7 @@ function accountsChanged() {
 
 function updateModeLabel() {
   const n = state.summary ? state.summary.accounts.length : 0;
-  $("#mode").innerHTML = n ? `${n} account${n > 1 ? "s" : ""} connected` : 'No accounts yet · <a id="mode-link">connect</a>';
-  $("#mode-link")?.addEventListener("click", () => go("settings"));
+  $("#mode").innerHTML = n ? `${n} account${n > 1 ? "s" : ""} connected` : 'No accounts yet · <a id="mode-link" href="#settings">Connect</a>';
 }
 
 const field = (name, label, type = "text", extra = "") => `<label class="fld"><span>${label}</span><input class="f" name="${name}" type="${type}" ${extra} autocomplete="off" spellcheck="false"></label>`;
@@ -516,8 +547,10 @@ const seen = new Set();
 let inflow = [];
 
 async function feedWorld(firstLoad) {
-  const [s, newsItems, res, idx, wl] = await Promise.all([summary(true), api("/api/news?limit=40"), api("/api/research?limit=60"),
-    api("/api/market/indices"), api("/api/market/watchlist")]).catch(() => []);
+  // each source is optional: a slow market feed shouldn't keep the tree from showing the rest
+  const opt = (p, empty) => p.catch(() => empty);
+  const [s, newsItems, res, idx, wl] = await Promise.all([opt(summary(true), null), opt(api("/api/news?limit=40"), []), opt(api("/api/research?limit=60"), { notes: [] }),
+    opt(api("/api/market/indices"), []), opt(api("/api/market/watchlist"), [])]);
   if (!s) return;
   const data = {
     portfolio: s.top_holdings.map(h => ({ id: "h:" + h.symbol, title: `${h.symbol} · ${usd(h.value)}`, sub: `${pct(h.day_change_pct)} today · ${pct(h.gain_pct)} all-time`, change: h.day_change_pct, weight: h.weight, action: { quote: h.symbol } })),
@@ -569,35 +602,96 @@ function arrive(p) {
 function updateWorthHud() {
   const s = state.summary, el = document.getElementById("hud-worth");
   if (!s || !el) return;
-  el.innerHTML = (s.accounts.length ? `<div class="label">Net worth</div><div class="value">${usd(s.net_worth)}</div>
+  el.innerHTML = (s.accounts.length ? `<div class="label">Net worth</div><div class="value" data-count="${s.net_worth}">${usd(s.net_worth)}</div>
     <div class="sub ${cls(s.day_change)}">${s.day_change >= 0 ? "▲" : "▼"} ${usd(Math.abs(s.day_change))} (${pct(s.day_change_pct)}) today</div>`
     : `<div class="label">Net worth</div><div class="value dim-value">Not connected yet</div>
-    <button class="btn" id="hud-connect" style="margin-top:10px">Connect an account</button>`) + `
-    <div class="hud-legend">${World.STREAMS.map(st => `<span data-stream="${st.key}"><i style="background:${STREAM_HEX[st.key]};box-shadow:0 0 6px ${STREAM_HEX[st.key]}"></i>${st.label}</span>`).join("")}</div>`;
+    <a class="btn" href="#settings" style="margin-top:12px;display:inline-block">Connect an account</a>`) + `
+    <div class="hud-legend">${World.STREAMS.map(st => `<span data-stream="${st.key}" role="link" tabindex="0"><i style="background:${STREAM_HEX[st.key]};box-shadow:0 0 6px ${STREAM_HEX[st.key]}"></i>${st.label}</span>`).join("")}</div>`;
   const target = { portfolio: "portfolio", markets: "markets", news: "news", research: "research", hustle: "research", cash: "cashflow" };
-  el.querySelector("#hud-connect")?.addEventListener("click", () => go("settings"));
   el.querySelectorAll("[data-stream]").forEach(sp => sp.addEventListener("click", () => { if (sp.dataset.stream === "hustle") state.researchFilter = "hustle"; go(target[sp.dataset.stream]); }));
+  el.querySelectorAll("[data-stream]").forEach(sp => sp.addEventListener("keydown", e => { if (e.key === "Enter") sp.click(); }));
+  countUp(el);
 }
 
 views.nexus = async () => {
+  await summary().catch(() => null);
   $("#view").innerHTML = `<div class="nexus-hud">
     <div class="hud hud-worth" id="hud-worth"></div>
     <div class="hud hud-inflow"><div class="label">Just arrived</div><div id="inflow"></div></div>
-    <div class="hud-hint hud">Drag to turn the tree. Hover a light to read it, click to open it.</div></div>`;
+    <div class="hud-hint hud">Drag or use the arrow keys to walk around the tree, scroll to move closer. Click a light to open it.</div></div>`;
   updateWorthHud();
   if (inflow.length) { const keep = inflow; inflow = []; keep.reverse().forEach(it => arrive({ item: it })); }
 };
 
-async function render() {
-  const v = $("#view");
-  try { await views[state.view](); }
-  catch (e) { console.error(e); v.innerHTML = `<div class="empty">Couldn't load this view: ${esc(e.message)}</div>`; }
+const TITLES = { nexus: "Nexus", overview: "Overview", portfolio: "Portfolio", markets: "Markets", screener: "Screener", news: "Newswire", research: "Research Desk", cashflow: "Cash Flow", settings: "Connect accounts" };
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let renderSeq = 0, building = 0;
+const LIVE = document.getElementById("view"); // the on-screen view; offscreen stages borrow its id while they build
+
+// Views draw into an offscreen node, so a slow screen never leaves the last one showing.
+// A screen change fades the old one out while the camera moves, then the new one rises in.
+async function render(transition) {
+  const real = LIVE, seq = ++renderSeq, view = state.view, t0 = performance.now();
+  const animate = transition && !reducedMotion, wasEmpty = !real.childElementCount;
+  if (animate) real.classList.add("leaving");
+  // views write to #view; while they build, that id points at an offscreen stage laid out at
+  // the same size (so charts measure correctly), placed first so its ids win over the old screen's
+  const stage = document.createElement("main");
+  stage.className = "stage"; stage.style.width = real.clientWidth + "px"; stage.style.height = real.clientHeight + "px";
+  real.id = "view-live"; stage.id = "view"; real.parentNode.prepend(stage); building++; // newest stage first
+  const loading = setTimeout(() => {
+    if (seq !== renderSeq || view === "nexus" || !(transition || wasEmpty)) return; // quiet refreshes keep the screen
+    real.classList.remove("leaving");
+    real.innerHTML = `${vhead(TITLES[view])}<div class="panel loading"><span class="spin"></span>Loading ${esc(TITLES[view].toLowerCase())}…</div>`;
+  }, 280);
+  let failed = null;
+  try { await views[view](); } catch (e) { console.error(e); failed = e; }
+  clearTimeout(loading);
+  stage.remove(); if (!--building) real.id = "view";
+  if (seq !== renderSeq) return; // the person already moved on
+  if (animate) await new Promise(r => setTimeout(r, Math.max(0, 180 - (performance.now() - t0))));
+  real.classList.remove("leaving");
+  if (failed) real.innerHTML = `${vhead(TITLES[view])}<div class="panel error-state"><h2>Couldn't load ${esc(TITLES[view])}</h2>
+      <p class="dim">${esc(failed.message)}. Check your internet connection, then try again.</p><button class="btn" id="retry">Retry</button></div>`;
+  else real.replaceChildren(...stage.childNodes);
+  real.classList.toggle("quiet", !(transition || failed || wasEmpty));
+  wire(real);
+  real.querySelector("#retry")?.addEventListener("click", () => render(true));
+  if (transition || failed || wasEmpty) { reveal(real); real.scrollTop = 0; } else countUp(real);
+}
+
+function wire(v) {
   v.querySelectorAll("[data-sym]").forEach(r => r.addEventListener("click", () => openQuote(r.dataset.sym)));
   v.querySelectorAll("[data-go]").forEach(a => a.addEventListener("click", () => go(a.dataset.go)));
 }
 
+// staggered entrance: panels rise and sharpen one after another, numbers count up
+function reveal(v) {
+  v.classList.remove("reveal"); void v.offsetWidth; v.classList.add("reveal");
+  let i = 0;
+  v.querySelectorAll(":scope > *, :scope > .grid > *").forEach(el => { if (!el.classList.contains("grid")) el.style.setProperty("--i", i++); });
+  countUp(v);
+}
+
+function countUp(root) {
+  root.querySelectorAll("[data-count]").forEach(el => {
+    const to = +el.dataset.count, txt = el.textContent;
+    if (reducedMotion || !isFinite(to) || el._counted) return;
+    el._counted = true;
+    const t0 = performance.now(), dur = 1100;
+    const step = now => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 4);
+      el.textContent = k < 1 ? usd(to * e) : txt;
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
+}
+
 (async function boot() {
-  World.init($("#world-bg"), $("#world-fx"), { onPick: pickItem, onArrive: arrive, inset: 188 });
+  const railWidth = () => $("#rail").getBoundingClientRect().width || 188;
+  World.init($("#world-bg"), $("#world-fx"), { onPick: pickItem, onArrive: arrive, inset: railWidth() });
+  addEventListener("resize", () => { World.setInset(railWidth()); moveGlider(); });
   tickClock(); setInterval(tickClock, 1000);
   summary().then(updateModeLabel).catch(() => {});
   const h = location.hash.slice(1); if (views[h]) state.view = h;
