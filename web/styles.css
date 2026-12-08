@@ -202,3 +202,9 @@ body.nexus main .hud { pointer-events: auto; }
 .update { margin-left: auto; background: rgba(134, 240, 190, .12); color: #bff5da; border: 1px solid rgba(134, 240, 190, .45); border-radius: 99px; padding: 5px 12px; font: 500 12px var(--sans); }
 .update:hover:not(:disabled) { background: rgba(134, 240, 190, .22); }
 .update + .clock { margin-left: 14px; }
+
+.empty-state { padding: 36px 32px; max-width: 640px; }
+.empty-state h2 { margin: 0 0 8px; font: 600 20px var(--sans); }
+.empty-state p { margin: 0 0 18px; max-width: 52ch; }
+.hud-worth .value.dim-value { font-size: 30px; color: rgba(220, 236, 252, .8); text-shadow: none; }
+.rail-foot #mode-link { cursor: pointer; }

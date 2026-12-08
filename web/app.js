@@ -106,9 +106,25 @@ async function openQuote(sym) {
 // ---------- views ----------
 const views = {};
 
+// Shown wherever account data would go before anything is connected
+const emptyAccounts = (what) => `<div class="panel empty-state">
+  <h2>Connect an account to see ${what}</h2>
+  <p class="dim">Link Robinhood, Schwab, your banks, or upload a statement. Your real balances, holdings and spending show up here as soon as one is connected.</p>
+  <button class="btn" data-go="settings">Connect an account</button></div>`;
+
 views.overview = async () => {
   const [s, hist, idx, res, newsItems] = await Promise.all([summary(), api("/api/networth/history"), api("/api/market/indices"), api("/api/research?limit=6"), api("/api/news?limit=8")]);
   const v = $("#view");
+  if (!s.accounts.length) {
+    v.innerHTML = `<h1>Overview <span class="dim">${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span></h1>
+      ${emptyAccounts("your net worth")}
+      <div class="grid g-3" style="margin-top:14px">
+        <div class="panel"><div class="panel-h">Markets</div>${idx.map(q => `<div class="list-row"><span>${esc(q.name)}</span><span class="num">${q.price.toLocaleString()} <span class="${cls(q.change_pct)}">${pct(q.change_pct)}</span></span></div>`).join("")}</div>
+        <div class="panel"><div class="panel-h">Research desk <a class="amber small" data-go="research">open</a></div>${res.notes.length ? res.notes.map(n => `<div class="list-row" style="display:block"><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}</div>`).join("") : '<div class="empty">No research yet. See the Research Desk to turn it on.</div>'}</div>
+        <div class="panel"><div class="panel-h">Headlines <a class="amber small" data-go="news">open</a></div>${newsItems.map(n => `<div class="list-row" style="display:block"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="dim small">${esc(n.source)}</div></div>`).join("")}</div>
+      </div>`;
+    return;
+  }
   v.innerHTML = `
     <h1>Overview <span class="dim">${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}</span></h1>
     ${s.errors.length ? `<div class="panel" style="border-color:#ff546866;margin-bottom:14px"><span class="down">Some sources failed:</span> ${s.errors.map(esc).join(" · ")}</div>` : ""}
@@ -149,6 +165,7 @@ function holdingsTable(rows) {
 
 views.portfolio = async () => {
   const s = await summary();
+  if (!s.accounts.length) { $("#view").innerHTML = `<h1>Portfolio</h1>${emptyAccounts("your holdings")}`; return; }
   const groups = {};
   s.accounts.forEach(a => (groups[a.institution] ||= []).push(a));
   $("#view").innerHTML = `
@@ -253,6 +270,7 @@ views.research = async () => {
 
 views.cashflow = async () => {
   const s = await summary();
+  if (!s.accounts.length) { $("#view").innerHTML = `<h1>Cash Flow</h1>${emptyAccounts("your income and spending")}`; return; }
   const cats = s.cashflow.categories;
   const byDay = {};
   s.transactions.forEach(t => { if (t.amount < 0) byDay[t.date] = (byDay[t.date] || 0) - t.amount; });
@@ -284,8 +302,8 @@ views.settings = async () => {
       ${st !== "idle" ? `<button class="ghost" data-disconnect="${key}">Disconnect</button>` : ""}</div>
     </div>`;
   $("#view").innerHTML = `
-    <h1>Connect accounts <span class="pill ${c.live ? "open" : "closed"}">${c.live ? "LIVE DATA" : "DEMO DATA"}</span></h1>
-    <p class="dim" style="margin:-6px 0 16px">Link your accounts and the hub switches from demo data to your real numbers. Credentials are saved in your ${esc(c.vault)} on this computer and are only ever sent to the institution itself. Every connection is read-only: nothing here can place trades or move money.</p>
+    <h1>Connect accounts</h1>
+    <p class="dim" style="margin:-6px 0 16px">Link your accounts to bring in your real balances, holdings and spending. Credentials are saved in your ${esc(c.vault)} on this computer and are only ever sent to the institution itself. Every connection is read-only: nothing here can place trades or move money.</p>
     <div class="grid g-2">
       ${card("robinhood", "R", "Robinhood", "Stocks, ETFs, crypto and cash", c.robinhood.state, c.robinhood.account ? `Signed in as <span class="num">${esc(c.robinhood.account)}</span>` : "")}
       ${card("schwab", "S", "Charles Schwab", "Brokerage, IRA and 401(k) positions", c.schwab.state, c.schwab.state === "connected" ? "Schwab requires a fresh login every 7 days. Use Manage to renew." : "")}
@@ -300,8 +318,13 @@ views.settings = async () => {
 
 function accountsChanged() {
   state.summary = null;
-  feedWorld(false);
-  api("/api/connect").then(c => { $("#mode").textContent = c.live ? "LIVE accounts" : "DEMO data"; }).catch(() => {});
+  feedWorld(false).then(updateModeLabel);
+}
+
+function updateModeLabel() {
+  const n = state.summary ? state.summary.accounts.length : 0;
+  $("#mode").innerHTML = n ? `${n} account${n > 1 ? "s" : ""} connected` : 'No accounts yet · <a id="mode-link">connect</a>';
+  $("#mode-link")?.addEventListener("click", () => go("settings"));
 }
 
 const field = (name, label, type = "text", extra = "") => `<label class="fld"><span>${label}</span><input class="f" name="${name}" type="${type}" ${extra} autocomplete="off" spellcheck="false"></label>`;
@@ -546,10 +569,13 @@ function arrive(p) {
 function updateWorthHud() {
   const s = state.summary, el = document.getElementById("hud-worth");
   if (!s || !el) return;
-  el.innerHTML = `<div class="label">Net worth</div><div class="value">${usd(s.net_worth)}</div>
-    <div class="sub ${cls(s.day_change)}">${s.day_change >= 0 ? "▲" : "▼"} ${usd(Math.abs(s.day_change))} (${pct(s.day_change_pct)}) today</div>
+  el.innerHTML = (s.accounts.length ? `<div class="label">Net worth</div><div class="value">${usd(s.net_worth)}</div>
+    <div class="sub ${cls(s.day_change)}">${s.day_change >= 0 ? "▲" : "▼"} ${usd(Math.abs(s.day_change))} (${pct(s.day_change_pct)}) today</div>`
+    : `<div class="label">Net worth</div><div class="value dim-value">Not connected yet</div>
+    <button class="btn" id="hud-connect" style="margin-top:10px">Connect an account</button>`) + `
     <div class="hud-legend">${World.STREAMS.map(st => `<span data-stream="${st.key}"><i style="background:${STREAM_HEX[st.key]};box-shadow:0 0 6px ${STREAM_HEX[st.key]}"></i>${st.label}</span>`).join("")}</div>`;
   const target = { portfolio: "portfolio", markets: "markets", news: "news", research: "research", hustle: "research", cash: "cashflow" };
+  el.querySelector("#hud-connect")?.addEventListener("click", () => go("settings"));
   el.querySelectorAll("[data-stream]").forEach(sp => sp.addEventListener("click", () => { if (sp.dataset.stream === "hustle") state.researchFilter = "hustle"; go(target[sp.dataset.stream]); }));
 }
 
@@ -573,9 +599,7 @@ async function render() {
 (async function boot() {
   World.init($("#world-bg"), $("#world-fx"), { onPick: pickItem, onArrive: arrive, inset: 188 });
   tickClock(); setInterval(tickClock, 1000);
-  const c = await api("/api/connect").catch(() => ({ live: false }));
-  $("#mode").innerHTML = c.live ? "LIVE accounts" : 'DEMO data · <a class="amber" data-go="settings" id="mode-link">connect</a>';
-  $("#mode-link")?.addEventListener("click", () => go("settings"));
+  summary().then(updateModeLabel).catch(() => {});
   const h = location.hash.slice(1); if (views[h]) state.view = h;
   go(state.view);
   window.addEventListener("hashchange", () => go(location.hash.slice(1)));

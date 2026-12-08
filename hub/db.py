@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS research_notes (
     tags TEXT NOT NULL DEFAULT '[]',
     pinned INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS agent_runs (
     agent TEXT PRIMARY KEY,
     last_run TEXT,
@@ -46,6 +47,17 @@ def connect() -> sqlite3.Connection:
 def init() -> None:
     with _lock, connect() as c:
         c.executescript(SCHEMA)
+
+
+def purge_sample_data(sample_titles: list[str]) -> None:
+    """Once per database: drop net-worth snapshots and research notes made from sample data."""
+    with _lock, connect() as c:
+        if c.execute("SELECT 1 FROM meta WHERE key = 'sample_purged'").fetchone():
+            return
+        c.execute("DELETE FROM snapshots")
+        c.executemany("DELETE FROM research_notes WHERE title = ?", [(t,) for t in sample_titles])
+        c.execute("DELETE FROM agent_runs WHERE message LIKE '%demo%'")
+        c.execute("INSERT INTO meta (key, value) VALUES ('sample_purged', '1')")
 
 
 def save_snapshot(net_worth: float, payload: dict) -> None:
