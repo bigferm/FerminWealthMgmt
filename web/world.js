@@ -44,6 +44,7 @@ const World = (() => {
     research: { dist: 820, height: 760, yaw: 0.9, shift: 0.24 },
     cashflow: { dist: 1000, height: 70, yaw: -2.0, shift: 0.24 },
     settings: { dist: 1150, height: 30, yaw: 2.8, shift: 0.26 },
+    feeds: { dist: 1450, height: 380, yaw: -2.6, shift: 0.24 },
   };
   const shot = { ...SHOTS.nexus, dist: 3600, height: 1500, yaw: -0.9 }; // the opening: we descend from high above
   let aim = SHOTS.nexus, zoom = 1, moving = true;
