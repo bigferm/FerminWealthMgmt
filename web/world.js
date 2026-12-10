@@ -20,6 +20,10 @@ const World = (() => {
   const GAIN = [134, 240, 190], LOSS = [255, 134, 150];
   // the dunes: moonlit ice-blue sand, deep cobalt in the hollows
   const SAND_LIT = [206, 222, 255], SAND_MID = [104, 136, 222], SAND_DEEP = [20, 34, 96];
+  // three irregular dash rhythms, so every drawn line breaks where a brush would lift, never on a beat
+  const DASH = [[38, 5, 11, 3, 64, 9, 7, 4, 23, 12], [17, 3, 52, 7, 9, 2, 30, 14], [71, 6, 14, 4, 26, 3, 5, 9, 40, 11]];
+  // the dry brush that drags beside the lightning's white core: thin, broken, offset a hair
+  const BRISTLE = [6, 2, 1, 3, 11, 2, 3, 5, 2, 1];
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let bg, fx, bctx, ctx, W = 0, H = 0, dpr = 1, inset = 0;
@@ -91,8 +95,23 @@ const World = (() => {
       e.preventDefault(); moving = true;
     });
     if (reduced) Object.assign(shot, SHOTS.nexus);
+    makeGrain();
     resize();
     requestAnimationFrame(loop);
+  }
+
+  // Film grain for the whole frame: a tile of clumped noise (two octaves, so it reads as silver halide
+  // rather than TV static), handed to CSS, which lays it over everything and jogs it a few times a second.
+  function makeGrain() {
+    const S = 220, c = document.createElement("canvas"); c.width = c.height = S;
+    const g = c.getContext("2d"), d = g.createImageData(S, S), coarse = new Float32Array((S / 2) * (S / 2));
+    for (let i = 0; i < coarse.length; i++) coarse[i] = Math.random();
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const v = (Math.random() * 0.55 + coarse[(y >> 1) * (S / 2) + (x >> 1)] * 0.45) * 255, i = (y * S + x) * 4;
+      d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255;
+    }
+    g.putImageData(d, 0, 0);
+    document.documentElement.style.setProperty("--grain", `url(${c.toDataURL()})`);
   }
 
   function resize() {
@@ -117,20 +136,61 @@ const World = (() => {
     const g = bctx.createLinearGradient(0, 0, 0, hz);
     g.addColorStop(0, "#01030f"); g.addColorStop(0.35, "#040c2e"); g.addColorStop(0.72, "#0b2266"); g.addColorStop(1, "#2556b0");
     bctx.fillStyle = g; bctx.fillRect(0, 0, W, H);
-    // nebula: soft banks of blue and teal cloud, thickest low in the sky
-    seed = 4242; bctx.globalCompositeOperation = "lighter";
-    for (let k = 0; k < 16; k++) {
-      const x = inset + rnd() * (W - inset), y = hz * (0.3 + rnd() * 0.72), r = W * (0.07 + rnd() * 0.17);
-      const c = rnd() < 0.45 ? [40, 170, 200] : [50, 100, 220], a = 0.05 + rnd() * 0.08;
-      const n = bctx.createRadialGradient(x, y, 0, x, y, r);
-      n.addColorStop(0, rgba(c, a)); n.addColorStop(1, rgba(c, 0));
-      bctx.fillStyle = n; bctx.fillRect(x - r, y - r, r * 2, r * 2);
+    // cloud: laid on in long dragged strokes, banked in strata low in the sky, the way a painter
+    // scumbles thin colour across a dark ground. No round blobs.
+    seed = 4242; bctx.globalCompositeOperation = "lighter"; bctx.lineCap = "round";
+    for (let k = 0; k < 12; k++) {
+      const cx = inset + rnd() * (W - inset), cy = hz * (0.22 + rnd() * 0.74), rw = W * (0.1 + rnd() * 0.22), rh = hz * (0.025 + rnd() * 0.06);
+      const c = rnd() < 0.45 ? [58, 178, 214] : [72, 112, 232], tilt = (rnd() - 0.5) * 0.1;
+      for (let j = 0; j < 52; j++) {
+        const u = rnd() * 2 - 1, v = rnd() * 2 - 1; if (u * u + v * v > 1) continue;
+        const x = cx + u * rw, y = cy + v * rh + u * rw * tilt, len = rw * (0.12 + rnd() * 0.55) * (1 - Math.abs(v) * 0.5);
+        bctx.strokeStyle = rgba(rnd() < 0.15 ? [150, 200, 255] : c, 0.018 + rnd() * 0.045);
+        bctx.lineWidth = 0.8 + rnd() * rh * (rnd() < 0.3 ? 0.9 : 0.25);
+        bctx.beginPath(); bctx.moveTo(x - len / 2, y - len * tilt * 0.5);
+        bctx.quadraticCurveTo(x + (rnd() - 0.5) * len * 0.3, y + (rnd() - 0.5) * rh * 0.6, x + len / 2, y + len * tilt * 0.5);
+        bctx.stroke();
+      }
     }
     // the tree's own teal light filling the sky behind it
     const halo = bctx.createRadialGradient(gp.x, hz * 0.62, 0, gp.x, hz * 0.62, Math.max(W, H) * 0.55);
     halo.addColorStop(0, "rgba(70,200,240,0.26)"); halo.addColorStop(0.4, "rgba(40,120,210,0.1)"); halo.addColorStop(1, "rgba(20,60,160,0)");
     bctx.fillStyle = halo; bctx.fillRect(0, 0, W, hz);
     paintDunes(hz, gp);
+    // the surface of the painting itself: a sheet of brush marks laid over everything in soft light,
+    // so the gradients underneath break into strokes the way paint does on a canvas
+    if (!tex || tex.width !== Math.round(W) || tex.height !== Math.round(H)) tex = paintTexture(W, H, hz);
+    bctx.globalCompositeOperation = "soft-light"; bctx.globalAlpha = 1;
+    bctx.drawImage(tex, 0, 0, W, H);
+    bctx.globalAlpha = 1; bctx.globalCompositeOperation = "source-over";
+  }
+
+  // Grey brushwork on neutral grey: lighter and darker marks only matter in soft-light. The sky gets long
+  // flat horizontal drags; the sand gets short strokes that follow the wind ripple; the edges of the frame
+  // get rougher, heavier marks, like the edge of a painted board. Painted once per window size.
+  let tex = null;
+  function paintTexture(w, h, hz) {
+    const c = document.createElement("canvas"); c.width = Math.round(w); c.height = Math.round(h);
+    const g = c.getContext("2d"); g.fillStyle = "rgb(128,128,128)"; g.fillRect(0, 0, w, h);
+    seed = 31337; g.lineCap = "round";
+    const n = Math.round((w * h) / 380);
+    for (let k = 0; k < n; k++) {
+      const x = rnd() * w, y = rnd() * h, sky = y < hz, edge = Math.max(0, 1 - Math.min(x, w - x, y, h - y) / (Math.min(w, h) * 0.12));
+      // sky: broad, soft, low-contrast sweeps that curve with the wind; sand: short, firmer marks along the ripple
+      const len = sky ? 40 + rnd() * 150 : 6 + rnd() * 34 * (0.4 + (y - hz) / (h - hz));
+      const ang = sky ? Math.sin(x * 0.0021 + y * 0.0047) * 0.16 + (rnd() - 0.5) * 0.12 : Math.sin(x * 0.006 + y * 0.021) * 0.35 + (rnd() - 0.5) * 0.15;
+      const v = sky ? 128 + (rnd() < 0.5 ? 1 : -1) * (25 + rnd() * 45) : rnd() < 0.5 ? 170 + rnd() * 70 : 20 + rnd() * 60;
+      g.strokeStyle = `rgba(${v | 0},${v | 0},${v | 0},${(sky ? 0.035 + rnd() * 0.07 : 0.09 + rnd() * 0.2) * (1 + edge * 1.4)})`;
+      g.lineWidth = (sky ? 4 + rnd() * 14 : 0.6 + rnd() * 2.2) * (1 + edge);
+      const dx = Math.cos(ang) * len / 2, dy = Math.sin(ang) * len / 2;
+      g.beginPath(); g.moveTo(x - dx, y - dy); g.quadraticCurveTo(x, y + (rnd() - 0.5) * 3, x + dx, y + dy); g.stroke();
+    }
+    // a scatter of dry flecks where the brush skipped
+    for (let k = 0; k < n * 0.4; k++) {
+      const v = rnd() < 0.5 ? 215 : 45; g.fillStyle = `rgba(${v},${v},${v},${0.12 + rnd() * 0.2})`;
+      g.fillRect(rnd() * w, rnd() * h, 0.6 + rnd() * 1.6, 0.6 + rnd());
+    }
+    return c;
   }
 
   // Seven bands of dunes from the horizon to the bottom of the screen, nearer bands taller and wider.
@@ -155,7 +215,24 @@ const World = (() => {
       fill.addColorStop(0, rgba(mix(SAND_MID, SAND_LIT, lit), 1));
       fill.addColorStop(0.35, rgba(SAND_MID, 1));
       fill.addColorStop(1, rgba(SAND_DEEP, 1));
-      bctx.fillStyle = fill; bctx.beginPath(); bctx.moveTo(inset, H); ridge.forEach(([x, y]) => bctx.lineTo(x, y)); bctx.lineTo(W, H); bctx.closePath(); bctx.fill();
+      const body = new Path2D(); body.moveTo(inset, H); ridge.forEach(([x, y]) => body.lineTo(x, y)); body.lineTo(W, H); body.closePath();
+      bctx.fillStyle = fill; bctx.fill(body);
+      // then the sand is laid on in strokes over that wash: broad, flat, slightly off-colour, dragged
+      // along the dune, lighter near the crest and sinking to cobalt below, so no band is one clean gradient
+      bctx.save(); bctx.clip(body); seed = 500 + i * 13; bctx.lineCap = "round";
+      const strokes = Math.round((90 + p * 260) * (W - inset) / 1400), span = amp * 2.4 + 30;
+      for (let j = 0; j < strokes; j++) {
+        const x = inset + rnd() * (W - inset), k = Math.max(0, Math.min(ridge.length - 2, Math.round((x - inset + step) / step)));
+        const r0 = ridge[k], r1 = ridge[k + 1], v = rnd() ** 1.4, y = r0[1] + 2 + v * span;
+        const ang = Math.atan2(r1[1] - r0[1], step) * (1 - v) + (rnd() - 0.5) * 0.06, len = (18 + rnd() * 110) * (0.4 + p);
+        const col = v < 0.3 ? mix(SAND_LIT, SAND_MID, v / 0.3 + rnd() * 0.3) : mix(SAND_MID, SAND_DEEP, (v - 0.3) / 0.7 + (rnd() - 0.5) * 0.3);
+        const hue = rnd() < 0.18 ? [col[0] - 18, col[1] + 10, col[2] + 6] : col;   // a few strokes lean teal
+        bctx.strokeStyle = rgba(hue, (0.07 + rnd() * 0.16) * (v < 0.3 ? lit + 0.25 : 1));
+        bctx.lineWidth = (1.5 + rnd() * 6) * (0.4 + p);
+        const dx = Math.cos(ang) * len / 2, dy = Math.sin(ang) * len / 2;
+        bctx.beginPath(); bctx.moveTo(x - dx, y - dy); bctx.quadraticCurveTo(x, y + (rnd() - 0.5) * 4 * p, x + dx, y + dy); bctx.stroke();
+      }
+      bctx.restore();
       // light and shade by slope: faces turned toward the tree glow, lee faces fall into cobalt.
       // One horizontal gradient per layer carries the shading, so it costs a single fill.
       const band = new Path2D(); band.moveTo(ridge[0][0], ridge[0][1]);
@@ -173,19 +250,51 @@ const World = (() => {
       bctx.fillStyle = shade; bctx.fill(band);
       bctx.globalCompositeOperation = "lighter"; bctx.fillStyle = glow; bctx.fill(band); bctx.globalCompositeOperation = "source-over";
       // a bright line of moonlight along the crest
-      bctx.strokeStyle = rgba(SAND_LIT, 0.4 * lit * Math.min(1, p * 3)); bctx.lineWidth = 0.8 + p;
-      bctx.beginPath(); ridge.forEach(([x, y], k) => (k ? bctx.lineTo(x, y) : bctx.moveTo(x, y))); bctx.stroke();
-      // wind ripples combed down the slope, following the crest
+      // the crest is drawn twice, a loaded stroke and a dry one, both broken where the brush lifted
+      const crest = new Path2D(); ridge.forEach(([x, y], k) => (k ? crest.lineTo(x, y) : crest.moveTo(x, y)));
+      const sc = 0.7 + p * 1.4;
+      bctx.setLineDash(DASH[i % 3].map(v => v * sc * 2.2)); bctx.lineDashOffset = i * 53;
+      bctx.strokeStyle = rgba(SAND_LIT, 0.42 * lit * Math.min(1, p * 3)); bctx.lineWidth = 0.7 + p * 1.3; bctx.stroke(crest);
+      bctx.setLineDash(DASH[(i + 1) % 3].map(v => v * sc)); bctx.lineDashOffset = i * 17;
+      bctx.save(); bctx.translate(0, 1.5 + p * 2);
+      bctx.strokeStyle = rgba(SAND_LIT, 0.16 * lit); bctx.lineWidth = 0.5 + p * 0.5; bctx.stroke(crest); bctx.restore();
+      // wind ripples combed down the slope, following the crest: uneven weights, broken runs
       const lines = 6 + Math.round(p * 18), gap = 2 + p * 5.5;
       for (let k = 1; k <= lines; k++) {
-        bctx.strokeStyle = rgba(k % 2 ? SAND_LIT : SAND_DEEP, (k % 2 ? 0.11 : 0.14) * (1 - k / (lines + 3)));
-        bctx.lineWidth = 0.6 + p * 0.6; bctx.beginPath();
+        const lightRow = k % 2 || k % 5 === 0;
+        bctx.strokeStyle = rgba(lightRow ? SAND_LIT : SAND_DEEP, (lightRow ? 0.12 : 0.15) * (1 - k / (lines + 3)) * (0.7 + ((k * 13) % 7) / 10));
+        bctx.lineWidth = (0.35 + ((k * 7) % 5) * 0.22) * (0.7 + p * 0.9);
+        bctx.setLineDash(DASH[(k + i) % 3].map(v => v * sc)); bctx.lineDashOffset = k * 41 + i * 11;
+        bctx.beginPath();
         ridge.forEach(([x, y], n) => {
           const yy = y + k * gap * (1 + k * 0.04) + Math.sin(x * (0.009 / (0.4 + p)) + k * 0.9 + i) * gap * (0.8 + k * 0.15);
           n ? bctx.lineTo(x, yy) : bctx.moveTo(x, yy);
         });
         bctx.stroke();
       }
+      bctx.setLineDash([]);
+      // flecks of moonlight caught on the crest and just below it, placed by hand (well, by seed)
+      seed = 900 + i * 7; bctx.lineCap = "round";
+      for (let k = 2; k < ridge.length - 2; k++) {
+        if (rnd() > 0.16 + p * 0.1) continue;
+        const [x, y] = ridge[k], n = ridge[k + 1], len = 2 + rnd() * 9 * (0.5 + p), dy = rnd() * gap * 2.5;
+        const ang = Math.atan2(n[1] - y, n[0] - x);
+        bctx.strokeStyle = rgba(rnd() < 0.2 ? [255, 255, 255] : SAND_LIT, (0.12 + rnd() * 0.3) * lit);
+        bctx.lineWidth = 0.5 + rnd() * (0.6 + p);
+        bctx.beginPath(); bctx.moveTo(x, y + dy); bctx.lineTo(x + Math.cos(ang) * len, y + dy + Math.sin(ang) * len); bctx.stroke();
+      }
+    }
+    // the far edge of the sand is never a ruled line: a band of haze sits on it, and a few ragged wisps
+    // drag across it at uneven heights
+    bctx.globalCompositeOperation = "source-over";
+    const haze = bctx.createLinearGradient(0, hz - 44, 0, hz + 40);
+    haze.addColorStop(0, "rgba(60,104,206,0)"); haze.addColorStop(0.5, "rgba(66,108,206,0.62)"); haze.addColorStop(1, "rgba(70,116,214,0)");
+    bctx.fillStyle = haze; bctx.fillRect(inset, hz - 44, W - inset, 84);
+    seed = 777; bctx.lineCap = "round";
+    for (let k = 0; k < 70; k++) {
+      const x = inset + rnd() * (W - inset), y = hz - 18 + rnd() * 36, len = 30 + rnd() * 160;
+      bctx.strokeStyle = rgba(rnd() < 0.5 ? SAND_LIT : [60, 100, 200], 0.05 + rnd() * 0.12); bctx.lineWidth = 1 + rnd() * 4;
+      bctx.beginPath(); bctx.moveTo(x, y); bctx.quadraticCurveTo(x + len / 2, y + (rnd() - 0.5) * 5, x + len, y + (rnd() - 0.5) * 3); bctx.stroke();
     }
     // mist along the horizon, brightest under the tree
     bctx.globalCompositeOperation = "lighter";
@@ -321,14 +430,22 @@ const World = (() => {
       stars = Array.from({ length: 1400 }, () => {
         const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = 9000;
         const y = Math.abs(u) * r * 0.9 + 300, rr = Math.sqrt(1 - u * u) * r;
-        return { p: [Math.cos(th) * rr, y, Math.sin(th) * rr], m: rnd() ** 4 * 1.8 + 0.3, ph: rnd() * 6.28 };
+        const tone = rnd(), col = tone < 0.07 ? "255,236,212" : tone < 0.2 ? "176,220,255" : "214,232,255";
+        return { p: [Math.cos(th) * rr, y, Math.sin(th) * rr], m: rnd() ** 4 * 1.8 + 0.3, ph: rnd() * 6.28, col, cut: rnd() * 0.6 };
       });
     }
     for (const s of stars) {
       const q = project(...s.p); if (!q || q.y > CAM.cy + pitch * 60) continue;
       const a = 0.45 + 0.55 * Math.abs(Math.sin(s.ph + t * 0.0006));
-      ctx.fillStyle = `rgba(214,232,255,${a * 0.85})`;
+      ctx.fillStyle = `rgba(${s.col},${a * 0.85})`;
       ctx.fillRect(q.x, q.y, s.m, s.m);
+      // the brightest few carry a four-point glint, each one cut at its own slight angle and length
+      if (s.m > 1.45) {
+        const L = s.m * (2.6 + s.cut * 3), c = Math.cos(s.cut - 0.3), d = Math.sin(s.cut - 0.3), x = q.x + s.m / 2, y = q.y + s.m / 2;
+        ctx.strokeStyle = `rgba(${s.col},${a * 0.38})`; ctx.lineWidth = 0.6; ctx.beginPath();
+        ctx.moveTo(x - c * L, y - d * L); ctx.lineTo(x + c * L, y + d * L);
+        ctx.moveTo(x + d * L * 0.7, y - c * L * 0.7); ctx.lineTo(x - d * L * 0.7, y + c * L * 0.7); ctx.stroke();
+      }
     }
   }
 
@@ -352,10 +469,21 @@ const World = (() => {
       const glow = b.stream ? mix(CYAN, STREAM[b.stream].color, 0.25) : CYAN;
       const lift = (hiStream && b.stream === hiStream ? 1.6 : 1) * (1 + (flash[b.stream] || 0) * 1.4);
       const fade = (0.35 + 0.65 * ((b.band + 0.5) / 4)) * lift, w = b.w / b.n;
-      for (const [lw, a, col] of [[w * 7 + 2, 0.03 * fade, glow], [w * 2.6 + 0.6, 0.12 * fade, glow], [Math.max(0.6, w * 0.7), Math.min(1, 0.85 * fade), focus ? CORE : CYAN]]) {
-        ctx.strokeStyle = rgba(col, a); ctx.lineWidth = lw; ctx.beginPath();
-        for (const pr of b.polys) { ctx.moveTo(pr[0].x, pr[0].y); for (let i = 1; i < pr.length; i++) ctx.lineTo(pr[i].x, pr[i].y); }
-        ctx.stroke();
+      const path = new Path2D();
+      for (const pr of b.polys) { path.moveTo(pr[0].x, pr[0].y); for (let i = 1; i < pr.length; i++) path.lineTo(pr[i].x, pr[i].y); }
+      for (const [lw, a, col] of [[w * 6 + 2, 0.022 * fade, glow], [w * 2.4 + 0.6, 0.1 * fade, glow], [Math.max(0.6, w * 0.7), Math.min(1, 0.85 * fade), focus ? CORE : CYAN]]) {
+        ctx.strokeStyle = rgba(col, a); ctx.lineWidth = lw; ctx.stroke(path);
+      }
+      // dry brush: on the heavier limbs, two broken hair-lines drag beside the core, offset either way,
+      // so a limb reads as a stroke of paint with ragged edges rather than a clean vector
+      if (b.tb >= 1) {
+        const o = Math.max(0.8, w * 0.55);
+        ctx.setLineDash(BRISTLE.map(v => v * (0.6 + w * 0.25)));
+        for (const [dx, dy, off, a] of [[o, -o * 0.6, 0, 0.32], [-o * 0.8, o * 0.5, 7, 0.22]]) {
+          ctx.save(); ctx.translate(dx, dy); ctx.lineDashOffset = off + b.band * 3;
+          ctx.strokeStyle = rgba(FILAMENT, a * fade); ctx.lineWidth = 0.55; ctx.stroke(path); ctx.restore();
+        }
+        ctx.setLineDash([]);
       }
     }
   }
@@ -586,8 +714,9 @@ const World = (() => {
     ctx.font = "15px 'Times New Roman', 'Liberation Serif', Times, serif";
     const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 26, h = 20 + lines.length * 18;
     let x = tip.q.x + 16, y = tip.q.y - h - 10; if (x + w > W - 8) x = tip.q.x - w - 16; if (y < 70) y = tip.q.y + 16;
-    ctx.fillStyle = "rgba(5,12,24,0.9)"; ctx.strokeStyle = rgba(STREAM[tip.stream].color, 0.5);
-    ctx.beginPath(); ctx.roundRect(x, y, w, h, 10); ctx.fill(); ctx.stroke();
+    // a slip of paper, not a pill: square, near-black, with one ruled line in the stream's colour along its top
+    ctx.fillStyle = "rgba(2,6,22,0.92)"; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = rgba(STREAM[tip.stream].color, 0.7); ctx.fillRect(x, y, w * 0.62, 1); ctx.fillRect(x + w * 0.66, y, w * 0.22, 1);
     lines.forEach((l, i) => { ctx.fillStyle = i ? "rgba(175,195,215,0.95)" : "#f1f8ff"; ctx.font = i ? "italic 13px 'Times New Roman', 'Liberation Serif', Times, serif" : "15px 'Times New Roman', 'Liberation Serif', Times, serif"; ctx.fillText(l, x + 13, y + 24 + i * 18); });
   }
 
