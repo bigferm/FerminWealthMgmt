@@ -1,33 +1,33 @@
-// The Nexus, in 3D. A luminous tree stands on a dark mirror-flat plain under a star sphere.
-// The camera orbits slowly (drag to turn it). Every great branch is a stream of your financial
-// life; the lights at the branch tips are live items. New information arrives as comets that
-// streak in from deep space to a tip, then race down the branches into the trunk. Price
-// histories orbit the tree as ribbons of light. Canvas 2D with a small perspective projector;
-// additive blending means nothing needs depth sorting.
+// The Nexus, in 3D, drawn from Luke's two reference images: a tree of lightning with a blazing white
+// trunk, its crown a dense fan of jagged cyan-white branches, standing on icy rippled dunes under a
+// deep blue, star-filled sky with teal haze. The camera orbits slowly (drag to turn it). Every great
+// limb is a stream of your financial life; the lights at the branch tips are live items. New
+// information arrives as comets that strike a tip, then race down the branches into the trunk, and
+// now and then a bolt arcs off the crown. Canvas 2D with a small perspective projector; additive
+// blending means nothing needs depth sorting.
 const World = (() => {
-  // Conditioned palette: every stream colour sits in the same high-value, low-chroma band,
-  // so the tree reads as one material that is tinted, not a rainbow.
-  const FILAMENT = [214, 232, 255];
+  // The tree is one material: a white-hot core in a cyan glow. Streams tint it only slightly.
+  const CORE = [236, 252, 255], CYAN = [96, 214, 255], FILAMENT = [214, 246, 255];
   const STREAMS = [
-    { key: "portfolio", label: "Portfolio", color: [255, 222, 168] },
-    { key: "markets", label: "Markets", color: [168, 226, 246] },
-    { key: "news", label: "Newswire", color: [226, 234, 248] },
-    { key: "research", label: "Research", color: [180, 204, 255] },
-    { key: "hustle", label: "Side income", color: [168, 236, 206] },
-    { key: "cash", label: "Cash flow", color: [212, 196, 250] },
+    { key: "portfolio", label: "Portfolio", color: [200, 240, 255] },
+    { key: "markets", label: "Markets", color: [140, 230, 255] },
+    { key: "news", label: "Newswire", color: [220, 236, 255] },
+    { key: "research", label: "Research", color: [160, 200, 255] },
+    { key: "hustle", label: "Side income", color: [150, 240, 230] },
+    { key: "cash", label: "Cash flow", color: [190, 210, 255] },
   ];
   const STREAM = Object.fromEntries(STREAMS.map(s => [s.key, s]));
   const GAIN = [134, 240, 190], LOSS = [255, 134, 150];
-  // night sea: deep navy bodies, foam and flow lines in cool light
-  const INDIGO = [5, 12, 30], PRUSSIAN = [10, 24, 54], SLATE = [16, 34, 70], FOAM = [190, 222, 255];
+  // the dunes: moonlit ice-blue sand, deep cobalt in the hollows
+  const SAND_LIT = [206, 222, 255], SAND_MID = [104, 136, 222], SAND_DEEP = [20, 34, 96];
 
   const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
   let bg, fx, bctx, ctx, W = 0, H = 0, dpr = 1, inset = 0;
-  let segs = [], tips = [], mains = [], stars = [], comets = [], pulses = [], waves = [], ribbons = [], meteors = [];
+  let segs = [], tips = [], mains = [], stars = [], comets = [], pulses = [], waves = [], ribbons = [], meteors = [], bolts = [];
   let focus = false, hover = null, bloom = 0, frame = 0, last = performance.now();
   let yaw = 0.35, yawVel = reduced ? 0 : 0.045, pitch = 0, drag = null, mouse = { x: 0, y: 0 };
   let onPick = () => {}, onArrive = () => {}, onParallax = () => {};
-  let hiStream = null, motes = [], scanAt = 0, par = { x: 0, y: 0 }, dirty = true;
+  let hiStream = null, motes = [], par = { x: 0, y: 0 }, dirty = true, flash = {}, nextBolt = 0, trunk = null;
 
   // camera
   const CAM = { dist: 1380, height: 320, f: 1, cx: 0, cy: 0 };
@@ -36,7 +36,7 @@ const World = (() => {
   // same world rather than a page swap. shift moves the tree sideways (fraction of the stage
   // width), yaw turns it, zoom is the player's own scroll-wheel dolly on the Nexus.
   const SHOTS = {
-    nexus: { dist: 1380, height: 320, yaw: 0, shift: 0.17 },   // the tree stands right of the title card
+    nexus: { dist: 1850, height: 110, yaw: 0, shift: 0.17 },   // the tree stands right of the title card
     overview: { dist: 1750, height: 520, yaw: 0.55, shift: 0.24 },
     portfolio: { dist: 980, height: 600, yaw: -0.7, shift: 0.26 },
     forecast: { dist: 2600, height: 1100, yaw: -0.25, shift: 0.24 },   // pulled far back and up: the long view
@@ -106,39 +106,124 @@ const World = (() => {
     dirty = true;
   }
 
-  // ---------- the static backdrop: sky gradient and the dark plain ----------
+  // ---------- the static backdrop: blue night sky, nebula haze and the rippled dunes ----------
+  // Painted on the back canvas only when the camera moves, so the dunes cost nothing per frame.
+  const groundPoint = () => ({ x: CAM.cx, y: CAM.cy + CAM.height * CAM.f / CAM.dist });
+
   function paintSky() {
-    const g = bctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, "#030510"); g.addColorStop(0.4, "#08142c"); g.addColorStop(0.58, "#14304e");
-    g.addColorStop(0.6, "#0c1a2b"); g.addColorStop(1, "#04070d");
+    const hz = CAM.cy, gp = groundPoint();
+    bctx.globalCompositeOperation = "source-over";
+    // the whole canvas is repainted from opaque sky first, so the additive light below never piles up
+    const g = bctx.createLinearGradient(0, 0, 0, hz);
+    g.addColorStop(0, "#01030f"); g.addColorStop(0.35, "#040c2e"); g.addColorStop(0.72, "#0b2266"); g.addColorStop(1, "#2556b0");
     bctx.fillStyle = g; bctx.fillRect(0, 0, W, H);
-    const hz = CAM.cy + pitch * 60;
-    const glow = bctx.createRadialGradient(CAM.cx, hz, 0, CAM.cx, hz, W * 0.55);
-    glow.addColorStop(0, "rgba(150,200,240,0.16)"); glow.addColorStop(1, "rgba(150,200,240,0)");
-    bctx.fillStyle = glow; bctx.fillRect(0, 0, W, H);
+    // nebula: soft banks of blue and teal cloud, thickest low in the sky
+    seed = 4242; bctx.globalCompositeOperation = "lighter";
+    for (let k = 0; k < 16; k++) {
+      const x = inset + rnd() * (W - inset), y = hz * (0.3 + rnd() * 0.72), r = W * (0.07 + rnd() * 0.17);
+      const c = rnd() < 0.45 ? [40, 170, 200] : [50, 100, 220], a = 0.05 + rnd() * 0.08;
+      const n = bctx.createRadialGradient(x, y, 0, x, y, r);
+      n.addColorStop(0, rgba(c, a)); n.addColorStop(1, rgba(c, 0));
+      bctx.fillStyle = n; bctx.fillRect(x - r, y - r, r * 2, r * 2);
+    }
+    // the tree's own teal light filling the sky behind it
+    const halo = bctx.createRadialGradient(gp.x, hz * 0.62, 0, gp.x, hz * 0.62, Math.max(W, H) * 0.55);
+    halo.addColorStop(0, "rgba(70,200,240,0.26)"); halo.addColorStop(0.4, "rgba(40,120,210,0.1)"); halo.addColorStop(1, "rgba(20,60,160,0)");
+    bctx.fillStyle = halo; bctx.fillRect(0, 0, W, hz);
+    paintDunes(hz, gp);
   }
 
-  // ---------- grow the tree in 3D ----------
+  // Seven bands of dunes from the horizon to the bottom of the screen, nearer bands taller and wider.
+  // Each is lit ice-white on its crest, falls to cobalt in its hollow, and is combed with wind ripples.
+  function paintDunes(hz, gp) {
+    const N = 6, depth = H - hz, step = 6;
+    bctx.globalCompositeOperation = "source-over";
+    for (let i = 0; i < N; i++) {
+      const p = Math.pow((i + 1) / N, 1.5), yb = hz + depth * (0.02 + p * 1.0), amp = depth * (0.03 + 0.17 * p);
+      const wl = (W - inset) * (0.16 + 0.5 * p) * (0.8 + 0.4 * ((i * 37) % 10) / 10), ph = i * 2.1, nearer = yb - amp * 0.5 > gp.y;
+      const ridge = [];
+      for (let x = inset - step; x <= W + step; x += step) {
+        const a = (x / wl) * Math.PI * 2 + ph, s = 0.5 + 0.5 * Math.sin(a + 0.8 * Math.sin(a)); // skewed: sharp crest, long lee
+        const s2 = 0.5 + 0.5 * Math.sin(a * 0.41 + ph * 1.3), s3 = Math.sin(a * 2.7 + i * 3) * 0.06;
+        let y = yb - amp * (0.62 * s * s + 0.38 * s2 + s3);
+        if (nearer) { const d = Math.abs(x - gp.x) / ((W - inset) * 0.09); if (d < 1) y = Math.max(y, gp.y + 6 - (gp.y + 6 - y) * d * d); }
+        ridge.push([x, y]);
+      }
+      const top = Math.min(...ridge.map(r => r[1]));
+      const lit = 0.85 * Math.min(1, p * 2.2);   // far sand sits in the mist; the middle distance catches the most light                       // far sand catches the horizon glow
+      const fill = bctx.createLinearGradient(0, top, 0, top + amp * 2.6 + 30);
+      fill.addColorStop(0, rgba(mix(SAND_MID, SAND_LIT, lit), 1));
+      fill.addColorStop(0.35, rgba(SAND_MID, 1));
+      fill.addColorStop(1, rgba(SAND_DEEP, 1));
+      bctx.fillStyle = fill; bctx.beginPath(); bctx.moveTo(inset, H); ridge.forEach(([x, y]) => bctx.lineTo(x, y)); bctx.lineTo(W, H); bctx.closePath(); bctx.fill();
+      // light and shade by slope: faces turned toward the tree glow, lee faces fall into cobalt.
+      // One horizontal gradient per layer carries the shading, so it costs a single fill.
+      const band = new Path2D(); band.moveTo(ridge[0][0], ridge[0][1]);
+      ridge.forEach(([x, y]) => band.lineTo(x, y));
+      for (let k = ridge.length - 1; k >= 0; k--) band.lineTo(ridge[k][0], ridge[k][1] + amp * 1.4 + 12);
+      band.closePath();
+      const shade = bctx.createLinearGradient(inset - step, 0, W + step, 0), glow = bctx.createLinearGradient(inset - step, 0, W + step, 0);
+      ridge.forEach(([x, y], k) => {
+        const n = ridge[Math.min(ridge.length - 1, k + 1)], m = ridge[Math.max(0, k - 1)];
+        const slope = (n[1] - m[1]) / (2 * step) * Math.tanh((x - gp.x) / ((W - inset) * 0.06)) * (W / (amp * 18 + 1)); // facing the tree is negative
+        const u = (x - inset + step) / (W - inset + 2 * step);
+        shade.addColorStop(Math.max(0, Math.min(1, u)), rgba(SAND_DEEP, Math.max(0, Math.min(0.7, slope * 0.5))));
+        glow.addColorStop(Math.max(0, Math.min(1, u)), rgba(SAND_LIT, Math.max(0, Math.min(0.28, -slope * 0.22))));
+      });
+      bctx.fillStyle = shade; bctx.fill(band);
+      bctx.globalCompositeOperation = "lighter"; bctx.fillStyle = glow; bctx.fill(band); bctx.globalCompositeOperation = "source-over";
+      // a bright line of moonlight along the crest
+      bctx.strokeStyle = rgba(SAND_LIT, 0.4 * lit * Math.min(1, p * 3)); bctx.lineWidth = 0.8 + p;
+      bctx.beginPath(); ridge.forEach(([x, y], k) => (k ? bctx.lineTo(x, y) : bctx.moveTo(x, y))); bctx.stroke();
+      // wind ripples combed down the slope, following the crest
+      const lines = 6 + Math.round(p * 18), gap = 2 + p * 5.5;
+      for (let k = 1; k <= lines; k++) {
+        bctx.strokeStyle = rgba(k % 2 ? SAND_LIT : SAND_DEEP, (k % 2 ? 0.11 : 0.14) * (1 - k / (lines + 3)));
+        bctx.lineWidth = 0.6 + p * 0.6; bctx.beginPath();
+        ridge.forEach(([x, y], n) => {
+          const yy = y + k * gap * (1 + k * 0.04) + Math.sin(x * (0.009 / (0.4 + p)) + k * 0.9 + i) * gap * (0.8 + k * 0.15);
+          n ? bctx.lineTo(x, yy) : bctx.moveTo(x, yy);
+        });
+        bctx.stroke();
+      }
+    }
+    // mist along the horizon, brightest under the tree
+    bctx.globalCompositeOperation = "lighter";
+    const mist = bctx.createLinearGradient(0, hz - 70, 0, hz + depth * 0.2);
+    mist.addColorStop(0, "rgba(120,190,255,0)"); mist.addColorStop(0.45, "rgba(150,210,255,0.2)"); mist.addColorStop(1, "rgba(150,210,255,0)");
+    bctx.fillStyle = mist; bctx.fillRect(inset, hz - 70, W - inset, depth * 0.2 + 70);
+    const pool = bctx.createRadialGradient(gp.x, gp.y, 0, gp.x, gp.y, (W - inset) * 0.45);
+    pool.addColorStop(0, "rgba(200,245,255,0.3)"); pool.addColorStop(0.25, "rgba(110,200,255,0.12)"); pool.addColorStop(1, "rgba(60,120,230,0)");
+    bctx.fillStyle = pool; bctx.fillRect(0, 0, W, H);
+    // the sand falls into deep blue toward the corners, away from the tree
+    bctx.globalCompositeOperation = "source-over";
+    const fall = bctx.createRadialGradient(gp.x, gp.y, Math.min(W, H) * 0.15, gp.x, gp.y, Math.max(W, H) * 0.95);
+    fall.addColorStop(0, "rgba(3,8,30,0)"); fall.addColorStop(0.6, "rgba(3,8,30,0.4)"); fall.addColorStop(1, "rgba(2,5,20,0.8)");
+    bctx.fillStyle = fall; bctx.fillRect(0, hz, W, H - hz);
+    const left = bctx.createLinearGradient(inset, 0, inset + (W - inset) * 0.55, 0);
+    left.addColorStop(0, "rgba(1,4,18,0.62)"); left.addColorStop(1, "rgba(1,4,18,0)");
+    bctx.fillStyle = left; bctx.fillRect(inset, 0, (W - inset) * 0.55, H);
+  }
+
+  // ---------- grow the tree of lightning in 3D ----------
   function grow() {
     seed = 1987; segs = []; tips = []; mains = [];
     const root = { p: [0, 0, 0], parent: null, level: 0 };
-    const trunkTop = { p: [6, 260, -4], parent: root, level: 0, stream: null };
-    addSeg(root, trunkTop, 13);
-    // roots spreading across the plain
-    for (let k = 0; k < 16; k++) {
-      const a = (k / 16) * Math.PI * 2 + rnd() * 0.3, r = 160 + rnd() * 380;
-      let prev = root;
-      for (let j = 1; j <= 3; j++) {
-        const n = { p: [Math.cos(a + j * 0.08) * r * j / 3, -2, Math.sin(a + j * 0.08) * r * j / 3], parent: prev, level: 4 };
-        addSeg(prev, n, 3 / j, true); prev = n;
-      }
+    const trunkTop = { p: [0, 330, 0], parent: root, level: 0, stream: null };
+    trunk = addSeg(root, trunkTop, 52, "trunk");
+    // a few short roots of light splash across the sand at the base
+    for (let k = 0; k < 14; k++) {
+      const a = (k / 14) * Math.PI * 2 + rnd() * 0.4, r = 60 + rnd() * 150;
+      addSeg(root, { p: [Math.cos(a) * r, 2, Math.sin(a) * r], parent: root, level: 4 }, 2.4, "root");
     }
+    // each stream sends two great limbs out of the crown: one climbing, one spreading wide
     STREAMS.forEach((s, i) => {
-      const az = (i / STREAMS.length) * Math.PI * 2 + 0.3, el = 0.5 + rnd() * 0.2;
-      const dir = [Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)];
-      branch(trunkTop, dir, 205, 8, 1, s.key);
+      for (const [el, off] of [[0.75 + rnd() * 0.25, 0], [0.18 + rnd() * 0.2, 0.5]]) {
+        const az = ((i + off) / STREAMS.length) * Math.PI * 2 + 0.3 + (rnd() - 0.5) * 0.3;
+        const dir = [Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)];
+        branch(trunkTop, dir, 150 + rnd() * 40, 9, 1, s.key);
+      }
     });
-    // each stream is labelled at the heart of its own part of the crown
     for (const s of STREAMS) {
       const ts = tips.filter(t => t.stream === s.key), c = [0, 0, 0];
       ts.forEach(t => { c[0] += t.p[0]; c[1] += t.p[1]; c[2] += t.p[2]; });
@@ -146,30 +231,38 @@ const World = (() => {
     }
   }
 
-  function addSeg(a, b, width, root = false) {
-    const L = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1], b.p[2] - a.p[2]) * 0.16;
-    const pts = [], bend = [(rnd() - 0.5) * L, (rnd() - 0.5) * L, (rnd() - 0.5) * L];
-    for (let i = 0; i <= 4; i++) {
-      const t = i / 4, w = Math.sin(Math.PI * t);
-      pts.push([a.p[0] + (b.p[0] - a.p[0]) * t + bend[0] * w, a.p[1] + (b.p[1] - a.p[1]) * t + bend[1] * w, a.p[2] + (b.p[2] - a.p[2]) * t + bend[2] * w]);
+  // A segment is a jagged run of six points: lightning, not wood. The trunk is nearly straight.
+  function addSeg(a, b, width, kind = "branch") {
+    const d = [b.p[0] - a.p[0], b.p[1] - a.p[1], b.p[2] - a.p[2]], L = Math.hypot(...d);
+    const jag = kind === "trunk" ? 0.012 : kind === "root" ? 0.08 : 0.11;
+    const pts = [];
+    for (let i = 0; i <= 5; i++) {
+      const t = i / 5, e = i && i < 5 ? 1 : 0;
+      pts.push([a.p[0] + d[0] * t + (rnd() - 0.5) * L * jag * 2 * e, a.p[1] + d[1] * t + (rnd() - 0.5) * L * jag * 2 * e, a.p[2] + d[2] * t + (rnd() - 0.5) * L * jag * 2 * e]);
     }
-    const seg = { from: a, to: b, pts, width, stream: b.stream || null, level: b.level, root };
-    b.seg = seg; segs.push(seg);
+    const seg = { from: a, to: b, pts, width, stream: b.stream || null, level: b.level, kind };
+    if (kind !== "twig") b.seg = seg;
+    segs.push(seg);
     return seg;
   }
 
   function rotateDir(d, amt) {
     // nudge a direction by a random rotation, keep it unit length, bias gently skyward
-    const v = [d[0] + (rnd() - 0.5) * amt, d[1] + (rnd() - 0.5) * amt * 0.7 + 0.03, d[2] + (rnd() - 0.5) * amt];
+    const v = [d[0] + (rnd() - 0.5) * amt, d[1] + (rnd() - 0.5) * amt * 0.7 + 0.04, d[2] + (rnd() - 0.5) * amt];
     const l = Math.hypot(...v); return v.map(x => x / l);
   }
 
   function branch(from, dir, len, width, level, stream) {
     const to = { p: [from.p[0] + dir[0] * len, from.p[1] + dir[1] * len, from.p[2] + dir[2] * len], parent: from, level, stream };
     addSeg(from, to, width);
+    // fine twigs crackle off the finer branches, the dense filigree of the crown
+    if (level >= 3 && rnd() < 0.6) {
+      const td = rotateDir(dir, 1.8), tl = len * (0.3 + rnd() * 0.3);
+      addSeg(to, { p: [to.p[0] + td[0] * tl, to.p[1] + td[1] * tl, to.p[2] + td[2] * tl], parent: to, level: level + 1, stream }, width * 0.4, "twig");
+    }
     if (level >= 6) { to.tip = true; tips.push(to); return; }
-    const kids = level < 3 ? 3 : 2;
-    for (let k = 0; k < kids; k++) branch(to, rotateDir(dir, 1.15), len * (0.7 + rnd() * 0.1), width * 0.62, level + 1, stream);
+    const kids = level < 2 ? 3 : 2;
+    for (let k = 0; k < kids; k++) branch(to, rotateDir(dir, 1.05), len * (0.72 + rnd() * 0.1), width * 0.62, level + 1, stream);
   }
 
   function pathToTrunk(node) {
@@ -225,7 +318,7 @@ const World = (() => {
   function drawStars(t) {
     if (!stars.length) {
       seed = 99;
-      stars = Array.from({ length: 900 }, () => {
+      stars = Array.from({ length: 1400 }, () => {
         const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = 9000;
         const y = Math.abs(u) * r * 0.9 + 300, rr = Math.sqrt(1 - u * u) * r;
         return { p: [Math.cos(th) * rr, y, Math.sin(th) * rr], m: rnd() ** 4 * 1.8 + 0.3, ph: rnd() * 6.28 };
@@ -234,193 +327,18 @@ const World = (() => {
     for (const s of stars) {
       const q = project(...s.p); if (!q || q.y > CAM.cy + pitch * 60) continue;
       const a = 0.45 + 0.55 * Math.abs(Math.sin(s.ph + t * 0.0006));
-      ctx.fillStyle = `rgba(220,234,255,${a * 0.8})`;
+      ctx.fillStyle = `rgba(214,232,255,${a * 0.85})`;
       ctx.fillRect(q.x, q.y, s.m, s.m);
     }
   }
 
-  // ---------- the sea: abstract curling waves that envelop the scene ----------
-  // Each layer is a band whose crest rises toward the edges of the stage, leaving a calm
-  // hollow where the tree stands. Inside each band run foam-white flow lines; the two giant
-  // waves at the edges curl inward as nested arcs with claws of foam along their lips.
-  function seaY(layer, x, t) {
-    const u = (x - inset) / (W - inset), hz = CAM.cy + pitch * 60, ph = t * 0.00022 * (1 + layer * 0.35) - yaw * (0.25 + layer * 0.12);
-    const edge = Math.pow(Math.abs(u - (0.5 + shot.shift * 0.6)) * 2, 2.4); // 0 at the hollow, 1+ at the edges
-    const swell = Math.sin(u * 9 + ph * 3 + layer) * 0.5 + Math.sin(u * 23 - ph * 5 + layer * 2) * 0.22;
-    const rise = layer < 2 ? 0.2 - layer * 0.035 : 0.05 - (layer - 2) * 0.02; // near swells stay low so the great waves stand clear
-    return hz - H * (0.015 + layer * 0.012) - edge * H * rise - swell * H * (0.012 + edge * 0.02);
-  }
-
-  function drawSea(t) {
-    ctx.globalCompositeOperation = "source-over";
-    const hz = CAM.cy + pitch * 60, step = 8, bottom = H;
-    const tones = [SLATE, PRUSSIAN, [44, 76, 138], INDIGO];
-    const lw = W - inset;
-    for (let layer = 0; layer < 4; layer++) {
-      if (layer === 2) { // the great waves rise between the far swells and the near ones
-        drawGreatCurl(inset + lw * (0.2 - shot.shift * 0.3), hz + H * 0.05, Math.min(H * 0.3, lw * 0.2), t, 1);
-        drawGreatCurl(W - lw * (0.12 - shot.shift * 0.15), hz + H * 0.06, Math.min(H * 0.4, lw * 0.27), t, -1);
-      }
-      const top = [];
-      for (let x = inset - step; x <= W + step; x += step) top.push([x, seaY(layer, x, t)]);
-      ctx.globalCompositeOperation = "source-over";
-      ctx.fillStyle = rgba(tones[layer], layer ? 0.97 : 0.85);
-      ctx.beginPath(); ctx.moveTo(inset, bottom); top.forEach(([x, y]) => ctx.lineTo(x, y)); ctx.lineTo(W, bottom); ctx.closePath(); ctx.fill();
-      // flow lines inside the band, in light
-      ctx.globalCompositeOperation = "lighter";
-      ctx.strokeStyle = rgba(FOAM, 0.22 - layer * 0.03); ctx.lineWidth = 1;
-      for (let k = 1; k <= (layer === 3 ? 14 : 6); k++) {
-        ctx.beginPath();
-        top.forEach(([x, y], i) => { const yy = y + k * (6 + layer * 2) * (layer === 3 ? 1 + k * 0.35 : 1) + Math.sin(x * 0.02 + k + t * 0.0006) * 2; i ? ctx.lineTo(x, Math.min(yy, bottom)) : ctx.moveTo(x, yy); });
-        ctx.stroke();
-      }
-      // foam along the lip: little claws at each crest
-      // the lip itself glows, with claws of foam at each crest
-      ctx.strokeStyle = rgba(FOAM, 0.4); ctx.lineWidth = 1.3; ctx.beginPath(); top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
-      ctx.fillStyle = rgba(FOAM, 0.6); ctx.strokeStyle = rgba(FOAM, 0.65);
-      for (let i = 2; i < top.length - 2; i++) {
-        const [x, y] = top[i];
-        if (y < top[i - 1][1] && y <= top[i + 1][1] && y < top[i - 2][1] && y <= top[i + 2][1]) foamClaw(x, y, 5 + layer * 2.5, layer % 2 ? 1 : -1);
-      }
-    }
-    // rows of small whitecaps across the open sea, bigger as they come nearer
-    ctx.globalCompositeOperation = "lighter";
-    ctx.strokeStyle = rgba(FOAM, 0.3); ctx.fillStyle = rgba(FOAM, 0.3);
-    for (let row = 2; row <= 8; row += 1.5) {
-      const y0 = hz + H * (0.02 + row * row * 0.0045), size = 1.6 + row * 0.9, gap = 46 + row * 16;
-      const off = ((t * 0.008 * (0.6 + row * 0.15) - yaw * 60 * row) % gap + gap) % gap;
-      for (let n = 0, x = inset - gap + off + (row % 2) * gap * 0.5; x < W + gap; x += gap, n++) {
-        const h = Math.sin(n * 12.9898 + row * 78.233) * 43758.5453 % 1; // stable jitter per cap
-        if (Math.abs(h) < 0.3) continue;
-        const y = y0 + Math.sin(x * 0.013 + row) * 4 + h * size * 3;
-        if (y < seaY(3, x, t) + size * 2) continue; // only on open water
-        foamClaw(x, y, size, row % 2 ? 1 : -1);
-      }
-    }
-    // a far peak in the hollow between the waves, a dark silhouette with moonlit snow
-    ctx.globalCompositeOperation = "source-over";
-    const px = CAM.cx - (W - inset) * shot.shift * 0.4 + Math.sin(yaw) * 40, pw = Math.min(70, W * 0.05);
-    ctx.fillStyle = rgba(PRUSSIAN, 0.85); ctx.beginPath(); ctx.moveTo(px - pw, hz - H * 0.02); ctx.lineTo(px - pw * 0.18, hz - H * 0.02 - pw * 0.62); ctx.lineTo(px + pw * 0.2, hz - H * 0.02 - pw * 0.6); ctx.lineTo(px + pw, hz - H * 0.02); ctx.fill();
-    ctx.fillStyle = rgba(FOAM, 0.55); ctx.beginPath(); ctx.moveTo(px - pw * 0.42, hz - H * 0.02 - pw * 0.34); ctx.lineTo(px - pw * 0.18, hz - H * 0.02 - pw * 0.62); ctx.lineTo(px + pw * 0.2, hz - H * 0.02 - pw * 0.6); ctx.lineTo(px + pw * 0.44, hz - H * 0.02 - pw * 0.32);
-    for (let k = 0; k <= 6; k++) ctx.lineTo(px + pw * (0.44 - k * 0.143), hz - H * 0.02 - pw * (0.32 + (k % 2) * 0.08)); ctx.fill();
-  }
-
-  function foamClaw(x, y, r, dir) {
-    ctx.lineWidth = 1.4;
-    for (let f = 0; f < 4; f++) {
-      const a0 = -Math.PI / 2 + dir * (f * 0.5), cx = x + dir * f * r * 0.55, cy = y - r * 0.15 + f * r * 0.12;
-      ctx.beginPath(); ctx.arc(cx, cy, r * (0.55 - f * 0.08), a0, a0 + dir * 2.4, dir < 0); ctx.stroke();
-    }
-    ctx.beginPath(); ctx.arc(x, y + r * 0.2, r * 0.32, 0, 6.283); ctx.fill();
-  }
-
-  // The giant wave: a wall of water rises from the sea, its crest curls forward into a
-  // tightening hook, foam claws reach off the lip and spray flies ahead. It sways slowly.
-  // dir = 1 breaks toward the right, -1 toward the left.
-  function drawGreatCurl(cx, cy, R, t, dir) {
-    const sway = reduced ? 0 : Math.sin(t * 0.00045 + dir) * 0.06, sea = CAM.cy + pitch * 60 + H * 0.04;
-    const X = (u) => cx + dir * u * R, Y = (v) => cy + v * R;
-    const crest = [X(0.15 + sway), Y(-1.0 - sway * 0.5)], hook = [X(0.42 + sway * 1.4), Y(-0.55)];
-    // body: back of the wave, the crest, then the hollow face falling back to the sea
-    ctx.globalCompositeOperation = "source-over";
-    ctx.fillStyle = rgba(INDIGO, 0.97); ctx.beginPath();
-    ctx.moveTo(X(-1.25), sea);
-    ctx.bezierCurveTo(X(-0.9), Y(-0.3), X(-0.45), Y(-1.05), ...crest);
-    ctx.bezierCurveTo(X(0.55), Y(-0.98), X(0.72), Y(-0.6), ...hook);
-    ctx.bezierCurveTo(X(0.2), Y(-0.62), X(0.05), Y(-0.1), X(0.45), sea);
-    ctx.closePath(); ctx.fill();
-    // a lighter inner band and flow lines that follow the shape
-    ctx.fillStyle = rgba(PRUSSIAN, 0.95); ctx.beginPath();
-    ctx.moveTo(X(-0.95), sea); ctx.bezierCurveTo(X(-0.7), Y(-0.25), X(-0.35), Y(-0.85), X(0.1), Y(-0.86));
-    ctx.bezierCurveTo(X(0.35), Y(-0.86), X(0.45), Y(-0.7), X(0.3), Y(-0.62));
-    ctx.bezierCurveTo(X(0.05), Y(-0.55), X(-0.1), Y(-0.1), X(0.2), sea); ctx.closePath(); ctx.fill();
-    ctx.globalCompositeOperation = "lighter";
-    ctx.strokeStyle = rgba(FOAM, 0.3); ctx.lineWidth = 1;
-    for (let k = 0; k < 12; k++) {
-      const o = k * 0.05, ph = reduced ? 0 : Math.sin(t * 0.0012 + k * 0.7) * 0.015; ctx.beginPath();
-      ctx.moveTo(X(-1.15 + o), sea); ctx.bezierCurveTo(X(-0.85 + o + ph), Y(-0.3 + o * 0.6), X(-0.42 + o * 0.6), Y(-0.98 + o + ph), X(0.12 + o * 0.2), Y(-0.94 + o * 1.1));
-      ctx.stroke();
-    }
-    // the hook: a tightening spiral at the lip
-    const hx = X(0.3 + sway), hy = Y(-0.78), turns = 1.7 * Math.PI, N = 40, a0 = dir > 0 ? -Math.PI * 0.35 : -Math.PI * 0.65;
-    ctx.lineCap = "round"; ctx.globalCompositeOperation = "source-over";
-    for (let i = 0; i < N; i++) {
-      const th = (i / N) * turns, th1 = ((i + 1) / N) * turns, k = 1 - th / turns;
-      const r0 = R * 0.26 * (1 - th / (turns * 1.15)), r1 = R * 0.26 * (1 - th1 / (turns * 1.15));
-      const a = a0 + dir * th, b = a0 + dir * th1;
-      ctx.strokeStyle = rgba(i < N * 0.5 ? INDIGO : PRUSSIAN, 1); ctx.lineWidth = R * 0.11 * k + 1;
-      ctx.beginPath(); ctx.moveTo(hx + Math.cos(a) * r0, hy + Math.sin(a) * r0); ctx.lineTo(hx + Math.cos(b) * r1, hy + Math.sin(b) * r1); ctx.stroke();
-    }
-    ctx.globalCompositeOperation = "lighter";
-    ctx.strokeStyle = rgba(FOAM, 0.55); ctx.lineWidth = 1.2; ctx.beginPath();
-    for (let i = 0; i <= N; i++) { const th = (i / N) * turns * 0.95, r = R * 0.26 * (1 - th / (turns * 1.15)), a = a0 + dir * th; i ? ctx.lineTo(hx + Math.cos(a) * r, hy + Math.sin(a) * r) : ctx.moveTo(hx + Math.cos(a) * r, hy + Math.sin(a) * r); }
-    ctx.stroke();
-    // claws of foam along the lip, from the crest round the outside of the hook
-    ctx.strokeStyle = rgba(FOAM, 0.75); ctx.fillStyle = rgba(FOAM, 0.75);
-    for (let k = 0; k < 12; k++) {
-      const u = k / 11, x = crest[0] + (hook[0] - crest[0]) * u + dir * Math.sin(u * Math.PI) * R * 0.18, y = crest[1] + (hook[1] - crest[1]) * u - Math.sin(u * Math.PI) * R * 0.08;
-      const r = R * (0.055 - u * 0.02), a = -Math.PI / 2 + dir * (0.4 + u * 1.6);
-      ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, r, a - dir * 0.6, a + dir * 2.4, dir < 0); ctx.stroke();
-      ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 1.7, y + Math.sin(a) * r * 1.7, r * 0.38, 0, 6.283); ctx.fill();
-    }
-    // spray thrown forward off the lip
-    for (let k = 0; k < 34; k++) {
-      const j = Math.sin(t * 0.0009 + k * 1.7) * 0.03, u = ((k * 29) % 34) / 34;
-      const x = X(0.25 + u * 0.75 + j), y = Y(-1.05 + ((k * 13) % 17) / 22 + u * 0.3);
-      ctx.beginPath(); ctx.arc(x, y, 1 + (k % 3) * 1.1, 0, 6.283); ctx.fill();
-    }
-  }
-
-  // ---------- the dunes: sand in the foreground, the tree rooted on the nearest crest ----------
-  function duneY(layer, x, t, base) {
-    const u = (x - inset) / (W - inset), sh = yaw * (0.5 + layer * 0.35), drift = reduced ? 0 : t * 0.000012 * (layer + 1);
-    const crest = Math.sin(u * (2.2 + layer * 0.9) + sh + drift + layer * 1.7) * 0.5 + Math.sin(u * (5.1 + layer) - sh * 0.7 + layer) * 0.18;
-    const edge = Math.pow(Math.abs(u - 0.5) * 2, 2);
-    const top = layer === 0 ? base.y + 70 - 76 * Math.exp(-(((x - base.x) / (W * 0.2)) ** 2)) : H * (0.82 + layer * 0.07) - edge * H * (layer === 1 ? 0.12 : 0.06);
-    return top + crest * H * (0.035 + layer * 0.012) * (layer === 0 ? Math.min(1, Math.abs(x - base.x) / (W * 0.12)) : 1);
-  }
-
-  function drawDunes(t, after) {
-    const base = project(0, 0, 0) || { x: CAM.cx, y: H * 0.8 };
-    const sands = [[24, 26, 44], [16, 18, 34], [9, 11, 22]];
-    for (let layer = after ? 1 : 0; layer < (after ? 3 : 1); layer++) {
-      const step = 10, top = [];
-      for (let x = inset - step; x <= W + step; x += step) top.push([x, duneY(layer, x, t, base)]);
-      const minY = Math.min(...top.map(p => p[1]));
-      const g = ctx.createLinearGradient(0, minY, 0, H);
-      g.addColorStop(0, rgba(mix(sands[layer], [120, 130, 170], 0.25), 1)); g.addColorStop(0.3, rgba(sands[layer], 1)); g.addColorStop(1, rgba(mix(sands[layer], [0, 0, 0], 0.4), 1));
-      ctx.globalCompositeOperation = "source-over"; ctx.fillStyle = g;
-      ctx.beginPath(); ctx.moveTo(inset, H); top.forEach(([x, y]) => ctx.lineTo(x, y)); ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
-      // sun-lit lip and the shadowed lee of each crest
-      ctx.globalCompositeOperation = "lighter";
-      ctx.strokeStyle = rgba(FOAM, 0.32 - layer * 0.06); ctx.lineWidth = 1.2; ctx.beginPath(); top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
-      // wind ripples follow the crest down the slope
-      ctx.strokeStyle = rgba([110, 140, 200], 0.07); ctx.lineWidth = 1;
-      for (let k = 1; k <= 7; k++) {
-        ctx.beginPath();
-        top.forEach(([x, y], i) => { const yy = y + k * k * 3.2 + 4 + Math.sin(x * 0.03 + k * 1.3 + layer) * (1 + k * 0.4); i ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); });
-        ctx.stroke();
-      }
-    }
-    // sand blown off the crests
-    if (after && !reduced) {
-      if (Math.random() < 0.5) grains.push({ x: inset + Math.random() * (W - inset), y: 0, layer: 1 + (Math.random() * 2 | 0), v: 1 + Math.random() * 2.5, life: 1 });
-      ctx.globalCompositeOperation = "lighter"; ctx.fillStyle = "rgba(190,215,255,0.5)";
-      for (let k = grains.length - 1; k >= 0; k--) {
-        const gr = grains[k]; gr.x -= gr.v; gr.life -= 0.012;
-        const y = duneY(gr.layer, gr.x, t, base) - 3 - Math.sin(gr.life * 6) * 6;
-        ctx.fillRect(gr.x, y, 1.6, 1.6);
-        if (gr.life <= 0 || gr.x < inset) grains.splice(k, 1);
-      }
-    }
-  }
-  const grains = [];
-
-  // Branches are stroked in batches keyed by stream, depth band and thickness band.
-  function drawTree(mirror) {
+  // Branches are stroked in batches keyed by stream, depth band and thickness band: a wide cyan
+  // glow, a tighter one, and a white-hot core. A stream that just took a strike flares brighter.
+  function drawTree() {
     const batches = new Map();
     for (const g of segs) {
-      const pr = g.pts.map(p => project(p[0], mirror ? -p[1] : p[1], p[2]));
+      if (g.kind === "trunk") continue;
+      const pr = g.pts.map(p => project(p[0], p[1], p[2]));
       if (pr.some(q => !q)) continue;
       const d = depthOf(pr[2].z), band = Math.min(3, (d * 4) | 0), thick = g.width * pr[2].s;
       const tb = thick > 3 ? 2 : thick > 1.1 ? 1 : 0;
@@ -431,10 +349,10 @@ const World = (() => {
     }
     ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round"; ctx.lineJoin = "round";
     for (const b of batches.values()) {
-      const col = b.stream ? mix(FILAMENT, STREAM[b.stream].color, 0.55) : FILAMENT;
-      const fade = (0.22 + 0.78 * ((b.band + 0.5) / 4)) * (hiStream && b.stream === hiStream ? 1.7 : 1), w = b.w / b.n;
-      const passes = mirror ? [[w * 1.2, 0.05 * fade]] : [[w * 4.5, 0.035 * fade], [w * 1.6, 0.11 * fade], [Math.max(0.5, w * 0.55), 0.75 * fade]];
-      for (const [lw, a] of passes) {
+      const glow = b.stream ? mix(CYAN, STREAM[b.stream].color, 0.25) : CYAN;
+      const lift = (hiStream && b.stream === hiStream ? 1.6 : 1) * (1 + (flash[b.stream] || 0) * 1.4);
+      const fade = (0.35 + 0.65 * ((b.band + 0.5) / 4)) * lift, w = b.w / b.n;
+      for (const [lw, a, col] of [[w * 7 + 2, 0.03 * fade, glow], [w * 2.6 + 0.6, 0.12 * fade, glow], [Math.max(0.6, w * 0.7), Math.min(1, 0.85 * fade), focus ? CORE : CYAN]]) {
         ctx.strokeStyle = rgba(col, a); ctx.lineWidth = lw; ctx.beginPath();
         for (const pr of b.polys) { ctx.moveTo(pr[0].x, pr[0].y); for (let i = 1; i < pr.length; i++) ctx.lineTo(pr[i].x, pr[i].y); }
         ctx.stroke();
@@ -442,56 +360,77 @@ const World = (() => {
     }
   }
 
-  function drawGround(t) {
-    const hz = CAM.cy + pitch * 60;
-    ctx.globalCompositeOperation = "source-over";
-    const g = ctx.createLinearGradient(0, hz, 0, H);
-    g.addColorStop(0, "rgba(8,16,28,0.72)"); g.addColorStop(1, "rgba(3,5,9,0.96)");
-    ctx.fillStyle = g; ctx.fillRect(inset, hz, W - inset, H - hz);
-    ctx.globalCompositeOperation = "lighter";
-    // horizon: one hairline of light where the plain meets the sky
-    ctx.strokeStyle = "rgba(170,215,255,0.16)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(inset, hz + 0.5); ctx.lineTo(W, hz + 0.5); ctx.stroke();
-    // a fine perspective grid, brightest near the tree, fading into the distance
-    const gain = focus ? 1 : 0.45, step = 200, ext = 2400;
-    ctx.lineWidth = 1;
-    for (let axis = 0; axis < 2; axis++) for (let v = -ext; v <= ext; v += step) {
-      let prev = null;
-      for (let k = 0; k <= 16; k++) {
-        const u = -ext + (k / 16) * ext * 2, x = axis ? v : u, z = axis ? u : v, q = project(x, 0, z);
-        if (q && prev) {
-          const near = Math.max(0, 1 - Math.hypot(x, z) / ext), a = 0.075 * gain * near * near * (v % 1000 === 0 ? 1.8 : 1);
-          if (a > 0.004) { ctx.strokeStyle = `rgba(150,200,245,${a})`; ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(q.x, q.y); ctx.stroke(); }
-        }
-        prev = q;
-      }
+  // The trunk: a column of white fire, wrapped in cyan, flaring where it meets the crown and
+  // spilling a pool of light onto the sand at its foot.
+  function drawTrunk(t) {
+    if (!trunk) return;
+    const pr = trunk.pts.map(p => project(...p)); if (pr.some(q => !q)) return;
+    const s = pr[0].s, w = trunk.width * s, breathe = reduced ? 1 : 0.94 + 0.06 * Math.sin(t * 0.0021) + (Math.random() < 0.04 ? 0.08 : 0);
+    ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round"; ctx.lineJoin = "round";
+    // soft cyan sheath: a horizontal falloff, so the glow has no hard edge
+    const sheathA = focus ? 0.3 : 0.1, bx = (pr[0].x + pr[pr.length - 1].x) / 2, top0 = pr[pr.length - 1].y, sheath = ctx.createLinearGradient(bx - w * 4, 0, bx + w * 4, 0);
+    sheath.addColorStop(0, "rgba(60,190,255,0)"); sheath.addColorStop(0.5, `rgba(120,225,255,${sheathA * breathe})`); sheath.addColorStop(1, "rgba(60,190,255,0)");
+    ctx.fillStyle = sheath; ctx.fillRect(bx - w * 4, top0, w * 8, pr[0].y - top0);
+    ctx.shadowColor = "rgba(110,225,255,0.9)"; ctx.shadowBlur = Math.min(60, w * 1.6);
+    for (const [k, a, col] of focus ? [[1.5, 0.5, FILAMENT], [0.9, 0.95, CORE], [0.45, 1, [255, 255, 255]]] : [[1.2, 0.22, CYAN], [0.5, 0.4, CYAN]]) {
+      ctx.strokeStyle = rgba(col, a * breathe); ctx.lineWidth = w * k; ctx.beginPath();
+      pr.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.stroke();
+      ctx.shadowBlur = 0;
     }
-    // the measuring ring: a slow-turning dial of ticks around the trunk, every 30 degrees a longer mark
-    const spin = reduced ? 0 : t * 0.000025;
-    for (const [R, ticks, a0] of [[640, 120, 0.16], [330, 60, 0.1]]) {
-      ctx.strokeStyle = `rgba(160,210,250,${a0 * 0.55 * gain})`; ctx.beginPath();
-      for (let k = 0; k <= 96; k++) { const an = (k / 96) * Math.PI * 2, q = project(Math.cos(an) * R, 0, Math.sin(an) * R); if (!q) continue; k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }
-      ctx.stroke();
-      for (let k = 0; k < ticks; k++) {
-        const an = (k / ticks) * Math.PI * 2 + spin * (R > 400 ? 1 : -1.6), major = k % (ticks / 12) === 0, len = major ? 34 : 12;
-        const a = project(Math.cos(an) * R, 0, Math.sin(an) * R), b = project(Math.cos(an) * (R + len), 0, Math.sin(an) * (R + len));
-        if (!a || !b) continue;
-        ctx.strokeStyle = `rgba(170,215,255,${(major ? a0 * 1.6 : a0) * depthOf(a.z) * gain})`;
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-      }
+    const top = pr[pr.length - 1], base = pr[0];
+    // cyan haze through the whole crown, then the white flare where trunk meets crown
+    const cy = project(0, 520, 0) || top, Rc = 620 * s;
+    const hz2 = ctx.createRadialGradient(cy.x, cy.y, 0, cy.x, cy.y, Rc);
+    hz2.addColorStop(0, `rgba(110,225,255,${0.3 * breathe})`); hz2.addColorStop(0.5, "rgba(60,170,240,0.08)"); hz2.addColorStop(1, "rgba(40,120,230,0)");
+    ctx.fillStyle = hz2; ctx.beginPath(); ctx.arc(cy.x, cy.y, Rc, 0, 6.283); ctx.fill();
+    const R = 340 * s * (1 + bloom * 0.5);
+    const f = ctx.createRadialGradient(top.x, top.y, 0, top.x, top.y, R);
+    f.addColorStop(0, `rgba(255,255,255,${0.95 * breathe})`); f.addColorStop(0.12, `rgba(200,245,255,${0.55 * breathe})`);
+    f.addColorStop(0.45, "rgba(80,200,255,0.12)"); f.addColorStop(1, "rgba(40,140,255,0)");
+    ctx.fillStyle = f; ctx.beginPath(); ctx.arc(top.x, top.y, R, 0, 6.283); ctx.fill();
+    // the splash of light at the foot, flattened onto the ground
+    ctx.save(); ctx.translate(base.x, base.y); ctx.scale(1, 0.22);
+    const Rb = 420 * s * (1 + bloom * 0.6), p = ctx.createRadialGradient(0, 0, 0, 0, 0, Rb);
+    p.addColorStop(0, `rgba(255,255,255,${0.9 * breathe})`); p.addColorStop(0.15, "rgba(170,235,255,0.5)"); p.addColorStop(1, "rgba(60,160,255,0)");
+    ctx.fillStyle = p; ctx.beginPath(); ctx.arc(0, 0, Rb, 0, 6.283); ctx.fill(); ctx.restore();
+  }
+
+  // Now and then a bolt arcs off the crown into the dark: built by midpoint displacement in 3D,
+  // it flickers for a third of a second and makes its stream flare.
+  function spawnBolt() {
+    const tip = tips[(Math.random() * tips.length) | 0]; if (!tip) return;
+    const out = [tip.p[0], tip.p[1] * 0.25, tip.p[2]], l = Math.hypot(...out) || 1, len = 260 + Math.random() * 420;
+    const end = [tip.p[0] + out[0] / l * len, tip.p[1] + (Math.random() - 0.3) * 160, tip.p[2] + out[2] / l * len];
+    const jag = (a, b, depth, amp) => {
+      if (!depth) return [a, b];
+      const m = a.map((v, i) => (v + b[i]) / 2 + (Math.random() - 0.5) * amp);
+      return [...jag(a, m, depth - 1, amp / 2).slice(0, -1), ...jag(m, b, depth - 1, amp / 2)];
+    };
+    const main = jag(tip.p, end, 5, len * 0.35), forks = [];
+    for (let k = 0; k < 2; k++) {
+      const from = main[3 + ((Math.random() * (main.length - 6)) | 0)];
+      const to = from.map((v, i) => v + (end[i] - tip.p[i]) * 0.35 + (Math.random() - 0.5) * 200);
+      forks.push(jag(from, to, 4, len * 0.2));
     }
-    // the scan: every 14 s a thin ring of light sweeps out across the plain from the roots
-    if (!reduced) {
-      const age = (t - scanAt) / 6000;
-      if (age > 14000 / 6000) scanAt = t;
-      if (age >= 0 && age <= 1) {
-        const R = 60 + age * 2300, fadeA = Math.sin(Math.PI * age) * (focus ? 0.26 : 0.12);
-        for (const [dr, k] of [[0, 1], [-26, 0.35], [-58, 0.14]]) {
-          ctx.strokeStyle = `rgba(160,215,255,${fadeA * k})`; ctx.lineWidth = dr ? 1 : 1.2; ctx.beginPath();
-          for (let i = 0; i <= 120; i++) { const an = (i / 120) * Math.PI * 2, q = project(Math.cos(an) * (R + dr), 0, Math.sin(an) * (R + dr)); if (!q) continue; i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }
-          ctx.stroke();
+    bolts.push({ paths: [main, ...forks], life: 1 });
+    flash[tip.stream] = 1;
+  }
+
+  function drawBolts(dt, t) {
+    if (focus && !reduced && t > nextBolt) { spawnBolt(); nextBolt = t + 2500 + Math.random() * 4500; }
+    for (const k in flash) flash[k] *= Math.pow(0.9, dt / 16.7);
+    ctx.globalCompositeOperation = "lighter"; ctx.lineJoin = "round";
+    for (let k = bolts.length - 1; k >= 0; k--) {
+      const b = bolts[k]; b.life -= dt / 340;
+      if (b.life <= 0) { bolts.splice(k, 1); continue; }
+      const on = Math.random() < 0.75 ? b.life : b.life * 0.25;
+      b.paths.forEach((path, n) => {
+        const pr = path.map(p => project(...p)); if (pr.some(q => !q)) return;
+        for (const [lw, a, col] of [[7, 0.06, CYAN], [2.4, 0.25, CYAN], [n ? 0.7 : 1.1, 0.95, CORE]]) {
+          ctx.strokeStyle = rgba(col, a * on); ctx.lineWidth = lw * (n ? 0.6 : 1); ctx.beginPath();
+          pr.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.stroke();
         }
-        ctx.lineWidth = 1;
-      }
+      });
     }
   }
 
@@ -510,7 +449,7 @@ const World = (() => {
       if (m.u >= m.path.length - 1) { m.u = 0; continue; }
       const i = m.u | 0, f = m.u - i, a = m.path[i], b = m.path[i + 1];
       const q = project(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f); if (!q) continue;
-      const d = depthOf(q.z), col = mix(FILAMENT, STREAM[m.stream].color, 0.5), lift = hiStream === m.stream ? 1.6 : 1;
+      const d = depthOf(q.z), col = mix(CORE, STREAM[m.stream].color, 0.3), lift = hiStream === m.stream ? 1.6 : 1;
       ctx.fillStyle = rgba(col, Math.min(1, (0.18 + 0.5 * d) * lift)); const sz = 0.8 + d * 1.1;
       ctx.fillRect(q.x - sz / 2, q.y - sz / 2, sz, sz);
     }
@@ -625,12 +564,6 @@ const World = (() => {
       ctx.stroke();
     }
     bloom *= 0.95;
-    const base = project(0, 0, 0);
-    if (base) {
-      const b = ctx.createRadialGradient(base.x, base.y, 0, base.x, base.y, 130 + bloom * 90);
-      b.addColorStop(0, `rgba(215,238,255,${0.16 + bloom * 0.4})`); b.addColorStop(1, "rgba(215,238,255,0)");
-      ctx.fillStyle = b; ctx.beginPath(); ctx.arc(base.x, base.y, 240, 0, 6.283); ctx.fill();
-    }
   }
 
   function drawMeteors(dt) {
@@ -677,7 +610,7 @@ const World = (() => {
     if (!drag) yaw += yawVel * dt / 1000 * (focus ? 1 : 0.15);
     // the camera leans toward the pointer; the panels shift the other way, at most 3px
     const mx = W ? mouse.x / W - 0.5 : 0, my = H ? mouse.y / H - 0.5 : 0;
-    const targetPitch = reduced ? 0 : my * (focus ? 0.5 : 0.12);
+    const targetPitch = 0;
     pitch += (targetPitch - pitch) * 0.04;
     const px = reduced ? 0 : -mx * 6, py = reduced ? 0 : -my * 6;
     par.x += (px - par.x) * 0.06; par.y += (py - par.y) * 0.06;
@@ -686,11 +619,10 @@ const World = (() => {
     ctx.clearRect(0, 0, W, H);
     drawStars(t);
     if (focus) drawMeteors(dt);
-    ctx.globalAlpha = 0.3; drawSea(t); ctx.globalAlpha = 1; // the woodblock sea, kept as faint night art at the horizon
-    drawGround(t);
-    drawTree(true);   // the reflection in the mirror-dark plain
+    drawTrunk(t);
     drawMotes(dt);
-    drawTree(false);
+    drawTree();
+    drawBolts(dt, t);
     drawRibbons(t);
     drawTips(t);
     drawLabels();
