@@ -39,6 +39,7 @@ const World = (() => {
     nexus: { dist: 1380, height: 320, yaw: 0, shift: 0 },
     overview: { dist: 1750, height: 520, yaw: 0.55, shift: 0.24 },
     portfolio: { dist: 980, height: 600, yaw: -0.7, shift: 0.26 },
+    forecast: { dist: 2600, height: 1100, yaw: -0.25, shift: 0.24 },   // pulled far back and up: the long view
     markets: { dist: 1150, height: 260, yaw: 1.4, shift: 0.24 },
     screener: { dist: 1300, height: 420, yaw: 2.1, shift: 0.26 },
     news: { dist: 2100, height: 820, yaw: -1.3, shift: 0.22 },

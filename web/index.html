@@ -21,20 +21,21 @@
         <path d="M12 21V8.5"/><path d="M12 8.5 9.6 4.2M12 8.5l2.4-4.3"/><path d="M12 12.5 7.4 9.6 4.6 8.4M12 12.5l4.6-2.9 2.8-1.2"/><path d="M12 15.5 6.4 13.4 3.8 13.8M12 15.5l5.6-2.1 2.6.4"/><path d="M8.5 21h7"/>
         <g fill="currentColor" stroke="none"><circle cx="9.6" cy="4.2" r="1.3"/><circle cx="14.4" cy="4.2" r="1.3"/><circle cx="4.6" cy="8.4" r="1.3"/><circle cx="19.4" cy="8.4" r="1.3"/><circle cx="3.8" cy="13.8" r="1.3"/><circle cx="20.2" cy="13.8" r="1.3"/></g>
       </svg>
+      <span class="rail-word" aria-hidden="true">Fermin Terminal</span>
     </a>
     <div class="rail-group">
       <a class="rail-item" href="#nexus" data-view="nexus" aria-label="Nexus"><b>1</b><span class="tip">Nexus</span></a>
-    </div>
-    <div class="rail-group">
       <a class="rail-item" href="#overview" data-view="overview" aria-label="Overview"><b>2</b><span class="tip">Overview</span></a>
-      <a class="rail-item" href="#portfolio" data-view="portfolio" aria-label="Portfolio"><b>3</b><span class="tip">Portfolio</span></a>
-      <a class="rail-item" href="#markets" data-view="markets" aria-label="Markets"><b>4</b><span class="tip">Markets</span></a>
-      <a class="rail-item" href="#screener" data-view="screener" aria-label="Screener"><b>5</b><span class="tip">Screener</span></a>
     </div>
     <div class="rail-group">
-      <a class="rail-item" href="#news" data-view="news" aria-label="Newswire"><b>6</b><span class="tip">Newswire</span></a>
-      <a class="rail-item" href="#research" data-view="research" aria-label="Research desk"><b>7</b><span class="tip">Research desk</span></a>
-      <a class="rail-item" href="#cashflow" data-view="cashflow" aria-label="Cash flow"><b>8</b><span class="tip">Cash flow</span></a>
+      <a class="rail-item" href="#portfolio" data-view="portfolio" aria-label="Portfolio"><b>3</b><span class="tip">Portfolio</span></a>
+      <a class="rail-item" href="#forecast" data-view="forecast" aria-label="Forecast"><b>4</b><span class="tip">Forecast</span></a>
+      <a class="rail-item" href="#cashflow" data-view="cashflow" aria-label="Cash flow"><b>5</b><span class="tip">Cash flow</span></a>
+    </div>
+    <div class="rail-group">
+      <a class="rail-item" href="#markets" data-view="markets" aria-label="Markets"><b>6</b><span class="tip">Markets</span></a>
+      <a class="rail-item" href="#news" data-view="news" aria-label="Newswire"><b>7</b><span class="tip">Newswire</span></a>
+      <a class="rail-item" href="#research" data-view="research" aria-label="Research desk"><b>8</b><span class="tip">Research desk</span></a>
     </div>
     <div class="rail-foot">
       <a class="rail-item" href="#settings" data-view="settings" aria-label="Connect accounts"><b>9</b><span class="tip">Connect accounts</span></a>
@@ -48,7 +49,7 @@
     <form id="cmd" class="cmd" autocomplete="off" role="search">
       <label class="cmd-field">
         <span class="prompt" aria-hidden="true">/</span>
-        <input id="cmd-input" placeholder="Ticker or command: NVDA, NEWS, SCREEN" spellcheck="false" aria-label="Ticker or command">
+        <input id="cmd-input" placeholder="Ticker or command: NVDA, NEWS, WHATIF" spellcheck="false" aria-label="Ticker or command">
       </label>
     </form>
     <div class="status">
@@ -67,14 +68,14 @@
     <a href="#nexus" data-view="nexus"><b>1</b><span>Nexus</span></a>
     <a href="#overview" data-view="overview"><b>2</b><span>Overview</span></a>
     <a href="#portfolio" data-view="portfolio"><b>3</b><span>Portfolio</span></a>
-    <a href="#markets" data-view="markets"><b>4</b><span>Markets</span></a>
+    <a href="#forecast" data-view="forecast"><b>4</b><span>Forecast</span></a>
     <button type="button" id="more-btn" aria-expanded="false" aria-controls="more-sheet"><b>+</b><span>More</span></button>
   </nav>
   <div class="more-sheet hidden" id="more-sheet" role="dialog" aria-modal="true" aria-label="More screens">
-    <a href="#screener" data-view="screener"><b>5</b>Screener</a>
-    <a href="#news" data-view="news"><b>6</b>Newswire</a>
-    <a href="#research" data-view="research"><b>7</b>Research desk</a>
-    <a href="#cashflow" data-view="cashflow"><b>8</b>Cash flow</a>
+    <a href="#cashflow" data-view="cashflow"><b>5</b>Cash flow</a>
+    <a href="#markets" data-view="markets"><b>6</b>Markets</a>
+    <a href="#news" data-view="news"><b>7</b>Newswire</a>
+    <a href="#research" data-view="research"><b>8</b>Research desk</a>
     <a href="#settings" data-view="settings"><b>9</b>Connect accounts</a>
   </div>
 </div>

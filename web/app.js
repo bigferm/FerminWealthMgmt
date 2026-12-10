@@ -4,6 +4,7 @@
 //                signature: the branch filament, the tree itself with comets for real arrivals)
 //   Overview     How did my whole picture move today, and what needs a look?
 //   Portfolio    What do I hold across every broker, and in which account?
+//   Forecast     Where is my money heading in 1 to 50 years, and what if I had bought X?
 //   Markets      How is the market moving today?
 //   Screener     Which large caps match my criteria right now?
 //   Newswire     What is being reported, and by whom?
@@ -44,8 +45,9 @@ const every = m => !m ? "On demand" : m < 60 ? `Every ${m} min` : m === 60 ? "Ho
 const dash = '<span class="muted">–</span>';
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const VIEW_ORDER = ["nexus", "overview", "portfolio", "markets", "screener", "news", "research", "cashflow", "settings"];
-const TITLES = { nexus: "Nexus", overview: "Overview", portfolio: "Portfolio", markets: "Markets", screener: "Screener", news: "Newswire", research: "Research desk", cashflow: "Cash flow", settings: "Connect accounts" };
+const VIEW_ORDER = ["nexus", "overview", "portfolio", "forecast", "cashflow", "markets", "news", "research", "settings"];
+const RAIL_OF = { screener: "markets" }; // screens that live as a tab inside another
+const TITLES = { nexus: "Nexus", overview: "Overview", forecast: "Forecast", portfolio: "Portfolio", markets: "Markets", screener: "Screener", news: "Newswire", research: "Research desk", cashflow: "Cash flow", settings: "Connect accounts" };
 const AGENTS = { investing: "Investing", hustle: "Side hustle", brief: "Market brief" };
 
 const state = {
@@ -103,7 +105,8 @@ function go(view) {
   if (!views[view]) return;
   const changed = view !== state.view;
   state.view = view;
-  $$("[data-view]").forEach(a => { const on = a.dataset.view === view && !a.classList.contains("rail-mark"); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
+  const railView = RAIL_OF[view] || view;
+  $$("[data-view]").forEach(a => { const on = a.dataset.view === railView && !a.classList.contains("rail-mark"); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
   placeRailBar();
   $("#more-sheet").classList.add("hidden"); $("#more-btn").setAttribute("aria-expanded", "false");
   if (location.hash.slice(1) !== view) history.replaceState(null, "", "#" + view);
@@ -124,12 +127,15 @@ function placeRailBar() {
 }
 
 const COMMANDS = { NEWS: "news", N: "news", SCREEN: "screener", EQS: "screener", PORT: "portfolio", PF: "portfolio",
-  MKT: "markets", WEI: "markets", NEXUS: "nexus", TREE: "nexus", RES: "research", AI: "research", CASH: "cashflow", HOME: "overview", CONN: "settings", CONNECT: "settings", LINK: "settings" };
+  MKT: "markets", WEI: "markets", NEXUS: "nexus", TREE: "nexus", RES: "research", AI: "research", CASH: "cashflow", HOME: "overview", CONN: "settings", CONNECT: "settings", LINK: "settings",
+  FC: "forecast", FORECAST: "forecast", FUTURE: "forecast", WHATIF: "forecast", WI: "forecast" };
 
 $("#cmd").addEventListener("submit", e => {
   e.preventDefault();
-  const v = $("#cmd-input").value.trim().toUpperCase().replace(/\s+GO$/, "");
+  const raw = $("#cmd-input").value.trim(), v = raw.toUpperCase().replace(/\s+GO$/, "");
   if (!v) return;
+  // a plain-English question goes to the what-if bot
+  if (/^(what if|what'?s|how much)\b/i.test(raw) || /\$\s?\d/.test(raw)) { $("#cmd-input").value = ""; $("#cmd-input").blur(); if (state.view === "forecast") askWhatif(raw); else { state.pendingAsk = raw; go("forecast"); } return; }
   $("#cmd-input").value = ""; $("#cmd-input").blur();
   if (COMMANDS[v]) go(COMMANDS[v]); else openQuote(v, $("#cmd-input"));
 });
@@ -475,6 +481,145 @@ function download(name, rows) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+// ---------- Forecast: where the money is heading, and the what-if bot ----------
+const FC_RANGES = [["10", "10 yrs"], ["20", "20 yrs"], ["30", "30 yrs"], ["50", "50 yrs"]];
+const fcLabel = y => (y === 0 ? "Today" : y === 1 ? "1 year" : `${y} years`);
+const bigMoney = v => (Math.abs(v) >= 1e6 ? kmoney(v) : money(v, 0));
+const WHATIF_EXAMPLES = ["What if I put $1,000 in NVDA in 2018?", "$500 a month in VOO for 30 years", "$10k in AAPL vs MSFT for 10 years", "What if I bought bitcoin 5 years ago with $2k?"];
+const fcSaved = () => { try { return JSON.parse(localStorage.getItem("fc") || "{}"); } catch { return {}; } };
+Object.assign(state, { fc: { monthly: 0, real: false, range: "30", ...fcSaved() }, fcData: null, whatifs: [], fcOverlay: null });
+
+async function loadForecast() {
+  const f = state.fc;
+  const data = await api(`/api/forecast?${new URLSearchParams({ monthly: f.monthly || 0, real: f.real })}`);
+  state.fcData = data;
+  return data;
+}
+
+function fcHead(s, fc) {
+  const has = s.accounts.length > 0, f = state.fc, far = fc.horizons.at(-1);
+  const finding = has ? `Likely <span class="num">${bigMoney(fc.horizons.find(h => h.year === 10)?.mid ?? far.mid)}</span> in 10 years and <span class="num">${bigMoney(far.mid)}</span> in ${far.year}, if you ${f.monthly ? `add <span class="num">${money(f.monthly, 0)}</span> a month and ` : ""}leave it invested`
+    : "Connect an account to forecast your own money. Until then this starts from $0 and grows what you add each month.";
+  return vhead("Forecast", { sub: `From your ${has ? `net worth of <span class="num">${money(fc.start, 0)}</span>` : "accounts"} · ${f.real ? "in today’s dollars" : "in future dollars"}`, finding, sample: fc.sample });
+}
+
+views.forecast = async (root) => {
+  const [s, fc] = await Promise.all([summary(), loadForecast()]);
+  const f = state.fc;
+  root.innerHTML = `
+    ${fcHead(s, fc)}
+    ${rule}
+    <form class="filters fc-controls" id="fc-form" autocomplete="off">
+      <label class="fld"><span>Add each month</span><input class="f" name="monthly" data-fk="fc:monthly" type="number" min="0" step="50" inputmode="decimal" value="${f.monthly || ""}" placeholder="0"></label>
+      <div class="chips" role="group" aria-label="Quick amounts">${[0, 100, 250, 500, 1000].map(v => `<button type="button" class="chip" data-monthly="${v}" aria-pressed="${+f.monthly === v}">${v ? "$" + v : "None"}</button>`).join("")}</div>
+      ${tabs("fc-real", [{ key: "nominal", label: "Future dollars" }, { key: "real", label: "Today’s dollars" }], f.real ? "real" : "nominal", "Dollars")}
+    </form>
+    <div class="kpis k6" id="fc-kpis" aria-label="Forecast by horizon"></div>
+    <div class="grid top mt">
+      <section class="panel c-8" aria-labelledby="fc-h"><header><h2 id="fc-h">Where it’s heading</h2><span class="meta" id="fc-legend"></span></header>
+        <div class="chart" id="fc-chart"></div><div id="fc-range-slot"></div>
+        <p class="foot" id="fc-how"></p></section>
+      <section class="panel c-4 whatif" aria-labelledby="wi-h"><header><h2 id="wi-h">What if…</h2><span class="meta">Ask about any stock</span></header>
+        <div class="wi-log" id="wi-log" aria-live="polite"></div>
+        <div class="chips wi-examples" id="wi-examples">${WHATIF_EXAMPLES.map(q => `<button type="button" class="chip" data-ask="${esc(q)}">${esc(q)}</button>`).join("")}</div>
+        <form class="wi-ask" id="wi-form" autocomplete="off"><input class="f" id="wi-input" name="q" maxlength="300" placeholder="What if I invested $5,000 in Costco in 2016?" aria-label="Ask a what-if question"><button class="btn primary" type="submit">Ask</button></form>
+      </section>
+    </div>
+    <p class="fc-note">Forecasts are estimates from long-run averages and past swings, not promises or advice. Markets can do much better or much worse.</p>`;
+  drawForecast(fc, root);
+  drawWhatifLog(root);
+  wireForecast(root);
+  if (state.pendingAsk) { const q = state.pendingAsk; state.pendingAsk = null; setTimeout(() => askWhatif(q), 0); }
+};
+
+function drawForecast(fc, root = document) {
+  $("#fc-kpis", root).innerHTML = fc.horizons.map(h => `<div class="kpi"><div class="kpi-label">${h.year === 1 ? "In 1 year" : `In ${h.year} years`}</div>
+    <div class="kpi-value num">${bigMoney(h.mid)}</div><div class="delta num muted">${kmoney(h.low)} – ${kmoney(h.high)}</div></div>`).join("");
+  const n = +state.fc.range, path = fc.path.slice(0, n + 1), labels = path.map(p => fcLabel(p.year));
+  const series = [{ name: "Likely", values: path.map(p => p.mid) }, { name: "What you put in", values: path.map(p => p.contributed), colour: "var(--chart-3)", dash: true }];
+  const ov = state.fcOverlay;
+  if (ov) series.push({ name: ov.name, values: path.map(p => ov.path[p.year]?.mid ?? null), colour: "var(--agent-hustle-ink)" });
+  const box = $("#fc-chart", root);
+  const lg = Charts.line(box, { labels, series, band: { lo: path.map(p => p.low), hi: path.map(p => p.high), name: "Range", opacity: 0.1 }, format: v => money(v, 0), tickFormat: kmoney, height: 300, endLabel: true, xAt: [...new Set([0, n <= 10 ? 1 : 5, 10, 20, 30, 50].filter(y => y <= n))] });
+  const leg = $("#fc-legend", root); leg.innerHTML = ""; if (lg.legend) leg.appendChild(lg.legend);
+  const slot = $("#fc-range-slot", root);
+  slot.innerHTML = rangeSel("fc-range", FC_RANGES, state.fc.range, "Shaded: rough years to great years");
+  slot.querySelector("#fc-range").addEventListener("click", e => { const b = e.target.closest("[data-range]"); if (!b || b.dataset.range === state.fc.range) return; state.fc.range = b.dataset.range; saveFc(); drawForecast(state.fcData, document); placeFilaments(document); });
+  const top = fc.holdings.slice(0, 3).map(h => `${esc(h.symbol)} ${(h.expected_return * 100).toFixed(1)}%`).join(", ");
+  $("#fc-how", root).innerHTML = `Assumes an average <span class="num">${(fc.expected_return * 100).toFixed(1)}%</span> a year with <span class="num">${(fc.volatility * 100).toFixed(0)}%</span> yearly swings, from what you hold${top ? ` (${top}…)` : ""}. Each stock’s return is mostly a long-run market average, nudged by its own past. ${fc.real ? `Today’s dollars take out <span class="num">${(fc.inflation * 100).toFixed(1)}%</span> inflation a year.` : ""} Range is the 10th to 90th percentile of 2,000 simulated paths.`;
+  placeFilaments(slot, false);
+}
+
+function saveFc() { const { monthly, real, range } = state.fc; localStorage.setItem("fc", JSON.stringify({ monthly, real, range })); }
+let fcTimer = null;
+function refreshForecast() {
+  clearTimeout(fcTimer);
+  fcTimer = setTimeout(async () => {
+    saveFc();
+    $("#fc-chart")?.classList.add("busy");
+    try {
+      const fc = await loadForecast();
+      if (state.view !== "forecast" || !$("#fc-kpis")) return;
+      $("#view header.vh").outerHTML = fcHead(state.summary || await summary(), fc);
+      $$("#view [data-monthly]").forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.monthly === +state.fc.monthly)));
+      const inp = $("#fc-form input[name=monthly]"); if (document.activeElement !== inp) inp.value = state.fc.monthly || "";
+      $$("#fc-real [data-tab]").forEach(b => { const on = (b.dataset.tab === "real") === state.fc.real; b.setAttribute("aria-selected", String(on)); b.tabIndex = on ? 0 : -1; });
+      $("#fc-chart").classList.remove("busy");
+      drawForecast(fc, document); placeFilaments(document);
+    }
+    catch (e) { $("#fc-how") && ($("#fc-how").innerHTML = blockError("the forecast", e)); }
+  }, 250);
+}
+
+function wireForecast(root) {
+  const form = $("#fc-form", root);
+  form.addEventListener("submit", e => e.preventDefault());
+  form.monthly.addEventListener("input", () => { state.fc.monthly = Math.max(0, +form.monthly.value || 0); refreshForecast(); });
+  root.querySelectorAll("[data-monthly]").forEach(b => b.addEventListener("click", () => { state.fc.monthly = +b.dataset.monthly; refreshForecast(); }));
+  root.querySelectorAll("#fc-real [data-tab]").forEach(b => b.addEventListener("click", () => { state.fc.real = b.dataset.tab === "real"; refreshForecast(); }));
+  $("#wi-form", root).addEventListener("submit", e => { e.preventDefault(); const i = $("#wi-input"); const q = i.value.trim(); if (q) { i.value = ""; askWhatif(q); } });
+  root.querySelectorAll("[data-ask]").forEach(b => b.addEventListener("click", () => askWhatif(b.dataset.ask)));
+}
+
+async function askWhatif(q) {
+  const entry = { q, pending: true };
+  state.whatifs.push(entry);
+  drawWhatifLog();
+  try { Object.assign(entry, await post("/api/forecast/whatif", { question: q, real: state.fc.real }), { pending: false }); }
+  catch (e) { Object.assign(entry, { pending: false, ok: false, answer: `Couldn't run that: ${e.message || e}` }); }
+  drawWhatifLog();
+}
+
+function whatifCard(w, i) {
+  if (w.pending) return `<div class="wi-a"><span class="busy-dot" aria-hidden="true"></span> Running the numbers…</div>`;
+  if (!w.ok) return `<div class="wi-a muted">${esc(w.answer)}</div>`;
+  const cols = [...new Set([1, 5, 10, 20, 30, w.years].filter(y => y <= w.years))].slice(-3);
+  const rows = w.results.map(r => {
+    const bt = r.backtest;
+    return `<div class="wi-res">
+      ${bt ? `<div class="li"><span class="t"><b>${esc(r.symbol)}</b> since ${esc(bt.from.slice(0, 4))}</span><span class="num">${money(bt.put_in, 0)} → <b>${bigMoney(bt.value)}</b> <span class="${dir(bt.gain_pct)}">${spct(bt.gain_pct, 0)}</span></span></div>` : ""}
+      <table class="wi-table"><thead><tr><th>${esc(r.symbol)}</th>${cols.map(y => `<th class="n">${y === 1 ? "1 yr" : `${y} yrs`}</th>`).join("")}</tr></thead>
+      <tbody><tr><td class="muted">Likely</td>${cols.map(y => `<td class="n num">${kmoney(r.path[y].mid)}</td>`).join("")}</tr>
+      <tr><td class="muted">Range</td>${cols.map(y => `<td class="n num muted small">${kmoney(r.path[y].low)}–${kmoney(r.path[y].high)}</td>`).join("")}</tr></tbody></table>
+      <button type="button" class="btn text" data-plot="${i}:${esc(r.symbol)}">${state.fcOverlay?.key === `${i}:${r.symbol}` ? "Hide from chart" : "Show on chart"}</button></div>`;
+  }).join("");
+  return `<div class="wi-a"><p>${esc(w.answer)}</p>${rows}</div>`;
+}
+
+function drawWhatifLog(root = document) {
+  const log = $("#wi-log", root); if (!log) return;
+  $("#wi-examples", root)?.classList.toggle("hidden", state.whatifs.length > 0);
+  log.innerHTML = state.whatifs.length ? state.whatifs.map((w, i) => `<div class="wi-q">${esc(w.q)}</div>${whatifCard(w, i)}`).join("")
+    : `<p class="muted wi-hint">Ask what an investment could become. Name a stock and an amount, a year you could have bought it, or how long to hold.</p>`;
+  log.scrollTop = log.scrollHeight;
+  log.querySelectorAll("[data-plot]").forEach(b => b.addEventListener("click", () => {
+    const [i, sym] = b.dataset.plot.split(":"), r = state.whatifs[+i].results.find(x => x.symbol === sym), key = `${i}:${sym}`;
+    state.fcOverlay = state.fcOverlay?.key === key ? null : { key, name: `What if: ${sym}`, path: r.path };
+    if (state.fcOverlay && +state.fc.range < r.path.length - 1) state.fc.range = String(FC_RANGES.map(x => +x[0]).find(y => y >= r.path.length - 1) || 50);
+    drawForecast(state.fcData, document); drawWhatifLog(document); placeFilaments(document);
+  }));
+}
+
 views.markets = async (root) => {
   const [idx, wl, heat] = await Promise.all([api("/api/market/indices"), opt(api("/api/market/watchlist")), opt(api("/api/market/heatmap"))]);
   const v = root, src = idx[0]?.source || "the market feed";
@@ -484,8 +629,8 @@ views.markets = async (root) => {
   const moved = failed(heat) ? null : heat.flatMap(g => g.tickers).sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct))[0];
   v.innerHTML = `
     ${vhead("Markets", { sub: `Quotes from ${esc(src === "demo" ? "the sample feed" : src)} · ${hhmm(new Date())}`, finding: moved ? `Biggest large-cap move: ${esc(moved.symbol)} <span class="num ${dir(moved.change_pct)}">${spct(moved.change_pct)}</span>` : "", sample,
-      actions: `<a class="btn" href="#screener" data-view="screener">Open screener</a>` })}
-    ${rule}
+    })}
+    ${marketTabs("markets")}
     <div class="kpis click k4 grid4" role="group" aria-label="Indices">${idx.slice(0, 8).map(q => `<button type="button" class="kpi" data-sym="${esc(q.symbol)}" data-key="ix:${esc(q.symbol)}"><div class="kpi-label">${esc(q.name)}</div><div class="kpi-value num" data-live="ix:${esc(q.symbol)}">${price(q.price)}</div><div class="delta num ${dir(q.change_pct)}">${spct(q.change_pct)}</div></button>`).join("")}</div>
     <div class="grid mt">
       <section class="panel c-8" aria-labelledby="hm-h"><header><h2 id="hm-h">Sector heatmap</h2><span class="meta">Large caps, day change</span></header>
@@ -501,6 +646,8 @@ views.markets = async (root) => {
   v.querySelectorAll("#wl-sort [data-tab]").forEach(b => b.addEventListener("click", () => { state.watchSort = b.dataset.tab; render(); }));
 };
 
+// Markets has two tabs: today's market and the screener
+const marketTabs = sel => `<nav class="tabs subnav" id="mk-tabs" aria-label="Markets">${[["markets", "Today"], ["screener", "Screener"]].map(([k, l]) => `<a href="#${k}" data-view="${k}" data-fk="mk:${k}" ${k === sel ? 'aria-selected="true" aria-current="page"' : 'aria-selected="false"'}><span class="lbl">${l}</span></a>`).join("")}<i class="filament" aria-hidden="true"></i></nav>`;
 const SECTORS = ["Technology", "Communication", "Consumer Cyclical", "Consumer Defensive", "Financials", "Healthcare", "Energy"];
 const PRESETS = { custom: "Custom", gainers: "Top gainers", losers: "Top losers", under50: "Under $50" };
 views.screener = async (root) => {
@@ -511,7 +658,8 @@ views.screener = async (root) => {
   const head = (k, label, n) => `<th class="sort ${n ? "n" : ""}" ${f.sort === k ? `aria-sort="${f.desc ? "descending" : "ascending"}"` : ""}><button type="button" data-sort="${k}" data-fk="scr:sort:${k}"><span class="lbl">${label}</span>${f.sort === k ? '<span class="arrow" aria-hidden="true">▾</span>' : ""}</button></th>`;
   const field = (name, label, type = "number", step = "") => `<label class="fld"><span>${label}</span><input class="f" name="${name}" type="${type}" ${step} value="${esc(f[name] ?? "")}" inputmode="decimal"></label>`;
   v.innerHTML = `
-    ${vhead("Screener", { sub: `${rows.length} ${rows.length === 1 ? "match" : "matches"} · large caps${f.sector ? ` in ${esc(f.sector)}` : ""}`, sample: rows.some(r => r.source === "demo") })}
+    ${vhead("Markets", { sub: `${rows.length} ${rows.length === 1 ? "match" : "matches"} · large caps${f.sector ? ` in ${esc(f.sector)}` : ""}`, sample: rows.some(r => r.source === "demo") })}
+    ${marketTabs("screener")}
     ${tabs("scr-presets", Object.entries(PRESETS).map(([key, label]) => ({ key, label })), f.preset, "Presets")}
     <form class="filters" id="scr">
       <label class="fld wide"><span>Sector</span><select class="f" name="sector"><option value="">Any sector</option>${SECTORS.map(x => `<option ${f.sector === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
@@ -1052,7 +1200,7 @@ document.fonts?.ready.then(() => { placeRailBar(); placeFilaments(document, fals
 
 // a phone gets the short placeholder; the examples fit only on wider screens
 const narrow = matchMedia("(max-width: 640px)");
-const placeholder = () => { $("#cmd-input").placeholder = narrow.matches ? "Ticker or command" : "Ticker or command: NVDA, NEWS, SCREEN"; };
+const placeholder = () => { $("#cmd-input").placeholder = narrow.matches ? "Ticker or command" : "Ticker, command, or \u201cwhat if…\u201d"; };
 narrow.addEventListener("change", placeholder); placeholder();
 
 (async function boot() {
