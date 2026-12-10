@@ -398,7 +398,7 @@ function updateWorthHud(s = state.summary, root = document) {
   }
   const lead = s.top_holdings[0];
   const prevText = el.querySelector("[data-live='nexus-nw']")?.textContent;
-  el.innerHTML = `<p class="tc-kicker">Your net worth on ${date}</p><h1 class="tc-figure num" data-live="nexus-nw">${money(s.net_worth, 0)}</h1>
+  el.innerHTML = `<p class="tc-kicker">Your net worth on ${date}</p><h1 class="tc-figure num" data-live="nexus-nw">${money(s.net_worth, 0).replace(/^(-?)\$/, '$1<span class="cur">$</span>')}</h1>
     <p class="tc-line num ${dir(s.day_change)}">${smoney(s.day_change)} today, ${spct(s.day_change_pct)}</p>
     ${lead ? `<p class="tc-credit">${esc(lead.symbol)} is ${nf(1).format(lead.value / s.net_worth * 100)}% of it, ${spct(lead.gain_pct, 0)} on what you paid</p>` : ""}
     <p class="tc-credit muted">Across ${s.accounts.length} accounts at ${s.institutions.map(i => esc(i.name)).join(", ")}${isSample(s) ? ". Sample data" : ""}</p>`;

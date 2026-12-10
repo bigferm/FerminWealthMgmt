@@ -27,7 +27,7 @@ const World = (() => {
   let focus = false, hover = null, bloom = 0, frame = 0, last = performance.now();
   let yaw = 0.35, yawVel = reduced ? 0 : 0.045, pitch = 0, drag = null, mouse = { x: 0, y: 0 };
   let onPick = () => {}, onArrive = () => {}, onParallax = () => {};
-  let hiStream = null, motes = [], par = { x: 0, y: 0 }, dirty = true, flash = {}, nextBolt = 0, trunk = null;
+  let hiStream = null, motes = [], par = { x: 0, y: 0 }, dirty = true, flash = {}, nextBolt = 0, trunk = null, strands = [];
 
   // camera
   const CAM = { dist: 1380, height: 320, f: 1, cx: 0, cy: 0 };
@@ -106,104 +106,154 @@ const World = (() => {
     dirty = true;
   }
 
-  // ---------- the static backdrop: blue night sky, nebula haze and the rippled dunes ----------
-  // Painted on the back canvas only when the camera moves, so the dunes cost nothing per frame.
+  // ---------- the backdrop, painted by hand ----------
+  // The sky and the dunes are painted once per window size into an offscreen canvas, stroke by
+  // stroke: tapered brush marks that follow a flow field, broken crest lines, sand speckle. Camera
+  // moves only slide that painting a little and relight it around the tree, so the paint costs
+  // nothing per frame.
   const groundPoint = () => ({ x: CAM.cx, y: CAM.cy + CAM.height * CAM.f / CAM.dist });
+  let land = null, LW = 0;
+
+  const hash = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967295; };
+  function vnoise(x, y) {
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+    const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), d = hash(xi + 1, yi + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+  }
+  const fbm = (x, y) => { let s = 0, a = 0.5, f = 1; for (let i = 0; i < 4; i++) { s += a * vnoise(x * f, y * f); f *= 2.03; a *= 0.5; } return s / 0.94; };
+
+  // One brush mark: a ribbon that follows the flow field, swelling in the middle and tapering at
+  // both ends, laid down as a few bristles with slightly different paint loads.
+  function brush(c, x, y, len, width, col, alpha, flow, bristles = 3) {
+    const n = Math.max(4, Math.round(len / 7)), pts = [];
+    let px = x, py = y;
+    for (let i = 0; i <= n; i++) { pts.push([px, py]); const a = flow(px, py); px += Math.cos(a) * len / n; py += Math.sin(a) * len / n; }
+    for (let b = 0; b < bristles; b++) {
+      const off = (b - (bristles - 1) / 2) * width * 0.38, load = alpha * (0.55 + 0.45 * rnd()), wb = width * (0.45 + 0.35 * rnd());
+      c.fillStyle = rgba(col, load); c.beginPath();
+      const L = [], R = [];
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, [qx, qy] = pts[i], [nx, ny] = pts[Math.min(n, i + 1)], [mx, my] = pts[Math.max(0, i - 1)];
+        let dx = nx - mx, dy = ny - my; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+        const w = wb * Math.pow(Math.sin(Math.PI * Math.min(1, t * 1.15 + 0.02)), 0.7) * (0.8 + 0.4 * rnd());
+        L.push([qx - dy * (off + w), qy + dx * (off + w)]); R.push([qx - dy * (off - w), qy + dx * (off - w)]);
+      }
+      L.forEach(([a, b2], i) => (i ? c.lineTo(a, b2) : c.moveTo(a, b2)));
+      for (let i = R.length - 1; i >= 0; i--) c.lineTo(R[i][0], R[i][1]);
+      c.closePath(); c.fill();
+    }
+  }
+
+  function paintLandscape() {
+    LW = Math.round(W * 1.25); const hz = CAM.cy, depth = H - hz, lx = LW * 0.6; // the light stands about where the tree does
+    land = land || document.createElement("canvas");
+    land.width = LW * dpr; land.height = H * dpr;
+    const c = land.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    seed = 31337;
+    // the ground coat of the sky
+    const g = c.createLinearGradient(0, 0, 0, hz);
+    g.addColorStop(0, "#01030f"); g.addColorStop(0.4, "#05103a"); g.addColorStop(0.78, "#0d2a78"); g.addColorStop(1, "#2a5fb4");
+    c.fillStyle = g; c.fillRect(0, 0, LW, H);
+    // sky strokes: long swirling marks, darker and sparser high up, teal and pale near the light
+    const skyFlow = (x, y) => (fbm(x * 0.0011, y * 0.0032) - 0.5) * 1.3 + Math.sin(x * 0.0021 + y * 0.006) * 0.18;
+    const skyN = Math.round(LW * hz / 520);
+    for (let k = 0; k < skyN; k++) {
+      const y = hz * Math.pow(rnd(), 0.55), x = rnd() * LW, h = y / hz, near = Math.exp(-(((x - lx) / (LW * 0.25)) ** 2));
+      let col = mix([6, 16, 56], [34, 84, 186], h);
+      if (rnd() < 0.18 + near * 0.3 && h > 0.45) col = mix(col, [52, 176, 206], 0.6 + rnd() * 0.3);
+      if (rnd() < 0.05 && h > 0.55) col = [150, 196, 245];
+      brush(c, x, y, 24 + rnd() * 110 * (0.4 + h), 2 + rnd() * 10 * (0.4 + h), col, 0.04 + rnd() * 0.1 * (0.4 + h), skyFlow, 3);
+    }
+    // a band of luminous mist laid on the horizon with the side of the brush
+    const mistFlow = (x, y) => (vnoise(x * 0.004, y * 0.02) - 0.5) * 0.5;
+    for (let k = 0; k < LW / 6; k++) {
+      const x = rnd() * LW, y = hz - 50 + rnd() * 80, near = Math.exp(-(((x - lx) / (LW * 0.3)) ** 2));
+      brush(c, x, y, 60 + rnd() * 160, 3 + rnd() * 8, mix([110, 170, 240], [200, 240, 255], near * rnd()), 0.05 + near * 0.1, mistFlow, 2);
+    }
+    // The dunes are a real heightfield, ray-marched column by column (the old voxel-terrain trick),
+    // so crests hide the slopes behind them and every face takes light from the moon above and a
+    // cyan rim from the tree. Rendered at half size and softened, it reads as paint, not polygons.
+    paintDunes(c, hz, lx);
+    // sand speckle and a whisper of grit over the sky
+    for (let k = 0; k < LW * H / 55; k++) {
+      const x = rnd() * LW, y = hz + rnd() * depth, a = 0.04 + rnd() * 0.1;
+      c.fillStyle = rnd() < 0.5 ? rgba(SAND_LIT, a) : rgba(SAND_DEEP, a); c.fillRect(x, y, 1, 1);
+    }
+  }
+
+  function duneHeight(x, z) {
+    const warp = fbm(x * 0.05 + 7, z * 0.06) * 3.2;
+    const s = z * 0.2 + Math.sin(x * 0.07 + warp) * 0.8 + warp * 0.6, f = s - Math.floor(s);
+    // a long windward slope up to the crest, then a steeper, rounded fall into the lee
+    const prof = f < 0.72 ? Math.pow(Math.sin(f / 0.72 * Math.PI / 2), 1.6) : 0.5 + 0.5 * Math.cos((f - 0.72) / 0.28 * Math.PI);
+    return prof * 0.95 * (0.5 + 0.5 * fbm(x * 0.03, z * 0.03 + 9)) + fbm(x * 0.018 + 3, z * 0.02) * 0.8;
+  }
+
+  function paintDunes(c, hz, lx) {
+    const S = 2, cw = Math.ceil(LW / S), ch = Math.ceil((H - hz) / S) + 1, F = H * 0.95 / S, camH = 1.9, lxS = lx / S;
+    const img = new ImageData(cw, ch), d = img.data;
+    const ybuf = new Float32Array(cw).fill(ch);
+    const mist = [128, 168, 236];
+    for (let sx = 0; sx < cw; sx++) {
+      let yTop = ch;
+      for (let z = 1.1; z < 160; z *= 1.008) {
+        const x = (sx - lxS) * z / F, h = duneHeight(x, z);
+        const y = Math.floor((camH - h) * F / z);       // rows below the horizon
+        if (y >= yTop) continue;
+        // normal from the heightfield, plus fine wind ripples on the near sand
+        const e = 0.12, hx = (duneHeight(x + e, z) - h) / e, hz2 = (duneHeight(x, z + e) - h) / e;
+        const rip = Math.sin(z * 6 + x * 1.4 + fbm(x * 0.4, z * 0.4) * 9) * 0.34 * Math.max(0, 1 - z / 40);
+        let nx = -hx + rip * 0.3, ny = 1, nz = -hz2 + rip; const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
+        const md = Math.max(0, nx * -0.36 + ny * 0.46 + nz * -0.81), moon = md * md * (3 - 2 * md); // low moonlight from behind the viewer: sculpts the faces
+        const tl = Math.hypot(-x, 2.4 - h, 60 - z), rim = Math.max(0, (nx * -x + ny * (2.4 - h) + nz * (60 - z)) / tl);
+        const near = Math.exp(-((x / (z * 0.5 + 6)) ** 2)) * 0.6 + 0.4;          // sand near the tree's line catches more of it
+        let r = SAND_DEEP[0] + (SAND_MID[0] - SAND_DEEP[0]) * moon + (SAND_LIT[0] - SAND_MID[0]) * Math.pow(moon, 5) * 1.25 + 90 * Math.pow(rim, 6) * near;
+        let g = SAND_DEEP[1] + (SAND_MID[1] - SAND_DEEP[1]) * moon + (SAND_LIT[1] - SAND_MID[1]) * Math.pow(moon, 5) * 1.25 + 150 * Math.pow(rim, 6) * near;
+        let b = SAND_DEEP[2] + (SAND_MID[2] - SAND_DEEP[2]) * moon + (SAND_LIT[2] - SAND_MID[2]) * Math.pow(moon, 5) * 1.25 + 160 * Math.pow(rim, 6) * near;
+        const fog = 1 - Math.exp(-z * 0.042);
+        r += (mist[0] - r) * fog; g += (mist[1] - g) * fog; b += (mist[2] - b) * fog;
+        for (let yy = Math.max(0, y); yy < yTop; yy++) {
+          const o = (yy * cw + sx) * 4, j = (hash(sx, yy) - 0.5) * 10;               // a little grain in the paint
+          d[o] = r + j; d[o + 1] = g + j; d[o + 2] = b + j; d[o + 3] = 255;
+        }
+        yTop = Math.max(0, y);
+        if (!yTop) break;
+      }
+      for (let yy = 0; yy < yTop; yy++) { const o = (yy * cw + sx) * 4; d[o] = mist[0]; d[o + 1] = mist[1]; d[o + 2] = mist[2]; d[o + 3] = 255; }
+    }
+    const tmp = document.createElement("canvas"); tmp.width = cw; tmp.height = ch; tmp.getContext("2d").putImageData(img, 0, 0);
+    c.imageSmoothingQuality = "high"; c.filter = "blur(1.2px)"; c.drawImage(tmp, 0, hz, cw * S, ch * S); c.filter = "none";
+    // the horizon dissolves into mist instead of ending on a line
+    const m = c.createLinearGradient(0, hz - 60, 0, hz + (H - hz) * 0.16);
+    m.addColorStop(0, "rgba(128,168,236,0)"); m.addColorStop(0.42, "rgba(140,180,240,0.7)"); m.addColorStop(1, "rgba(128,168,236,0)");
+    c.fillStyle = m; c.fillRect(0, hz - 60, LW, (H - hz) * 0.16 + 60);
+  }
 
   function paintSky() {
+    if (!land || LW !== Math.round(W * 1.25) || land.height !== Math.floor(H * dpr)) paintLandscape();
     const hz = CAM.cy, gp = groundPoint();
+    // the painting slides a little with the camera, the light follows the tree
+    const slide = (LW - W) * (0.5 - (shot.shift - 0.17) * 1.2);
     bctx.globalCompositeOperation = "source-over";
-    // the whole canvas is repainted from opaque sky first, so the additive light below never piles up
-    const g = bctx.createLinearGradient(0, 0, 0, hz);
-    g.addColorStop(0, "#01030f"); g.addColorStop(0.35, "#040c2e"); g.addColorStop(0.72, "#0b2266"); g.addColorStop(1, "#2556b0");
-    bctx.fillStyle = g; bctx.fillRect(0, 0, W, H);
-    // nebula: soft banks of blue and teal cloud, thickest low in the sky
-    seed = 4242; bctx.globalCompositeOperation = "lighter";
-    for (let k = 0; k < 16; k++) {
-      const x = inset + rnd() * (W - inset), y = hz * (0.3 + rnd() * 0.72), r = W * (0.07 + rnd() * 0.17);
-      const c = rnd() < 0.45 ? [40, 170, 200] : [50, 100, 220], a = 0.05 + rnd() * 0.08;
-      const n = bctx.createRadialGradient(x, y, 0, x, y, r);
-      n.addColorStop(0, rgba(c, a)); n.addColorStop(1, rgba(c, 0));
-      bctx.fillStyle = n; bctx.fillRect(x - r, y - r, r * 2, r * 2);
-    }
-    // the tree's own teal light filling the sky behind it
-    const halo = bctx.createRadialGradient(gp.x, hz * 0.62, 0, gp.x, hz * 0.62, Math.max(W, H) * 0.55);
-    halo.addColorStop(0, "rgba(70,200,240,0.26)"); halo.addColorStop(0.4, "rgba(40,120,210,0.1)"); halo.addColorStop(1, "rgba(20,60,160,0)");
-    bctx.fillStyle = halo; bctx.fillRect(0, 0, W, hz);
-    paintDunes(hz, gp);
-  }
-
-  // Seven bands of dunes from the horizon to the bottom of the screen, nearer bands taller and wider.
-  // Each is lit ice-white on its crest, falls to cobalt in its hollow, and is combed with wind ripples.
-  function paintDunes(hz, gp) {
-    const N = 6, depth = H - hz, step = 6;
-    bctx.globalCompositeOperation = "source-over";
-    for (let i = 0; i < N; i++) {
-      const p = Math.pow((i + 1) / N, 1.5), yb = hz + depth * (0.02 + p * 1.0), amp = depth * (0.03 + 0.17 * p);
-      const wl = (W - inset) * (0.16 + 0.5 * p) * (0.8 + 0.4 * ((i * 37) % 10) / 10), ph = i * 2.1, nearer = yb - amp * 0.5 > gp.y;
-      const ridge = [];
-      for (let x = inset - step; x <= W + step; x += step) {
-        const a = (x / wl) * Math.PI * 2 + ph, s = 0.5 + 0.5 * Math.sin(a + 0.8 * Math.sin(a)); // skewed: sharp crest, long lee
-        const s2 = 0.5 + 0.5 * Math.sin(a * 0.41 + ph * 1.3), s3 = Math.sin(a * 2.7 + i * 3) * 0.06;
-        let y = yb - amp * (0.62 * s * s + 0.38 * s2 + s3);
-        if (nearer) { const d = Math.abs(x - gp.x) / ((W - inset) * 0.09); if (d < 1) y = Math.max(y, gp.y + 6 - (gp.y + 6 - y) * d * d); }
-        ridge.push([x, y]);
-      }
-      const top = Math.min(...ridge.map(r => r[1]));
-      const lit = 0.85 * Math.min(1, p * 2.2);   // far sand sits in the mist; the middle distance catches the most light                       // far sand catches the horizon glow
-      const fill = bctx.createLinearGradient(0, top, 0, top + amp * 2.6 + 30);
-      fill.addColorStop(0, rgba(mix(SAND_MID, SAND_LIT, lit), 1));
-      fill.addColorStop(0.35, rgba(SAND_MID, 1));
-      fill.addColorStop(1, rgba(SAND_DEEP, 1));
-      bctx.fillStyle = fill; bctx.beginPath(); bctx.moveTo(inset, H); ridge.forEach(([x, y]) => bctx.lineTo(x, y)); bctx.lineTo(W, H); bctx.closePath(); bctx.fill();
-      // light and shade by slope: faces turned toward the tree glow, lee faces fall into cobalt.
-      // One horizontal gradient per layer carries the shading, so it costs a single fill.
-      const band = new Path2D(); band.moveTo(ridge[0][0], ridge[0][1]);
-      ridge.forEach(([x, y]) => band.lineTo(x, y));
-      for (let k = ridge.length - 1; k >= 0; k--) band.lineTo(ridge[k][0], ridge[k][1] + amp * 1.4 + 12);
-      band.closePath();
-      const shade = bctx.createLinearGradient(inset - step, 0, W + step, 0), glow = bctx.createLinearGradient(inset - step, 0, W + step, 0);
-      ridge.forEach(([x, y], k) => {
-        const n = ridge[Math.min(ridge.length - 1, k + 1)], m = ridge[Math.max(0, k - 1)];
-        const slope = (n[1] - m[1]) / (2 * step) * Math.tanh((x - gp.x) / ((W - inset) * 0.06)) * (W / (amp * 18 + 1)); // facing the tree is negative
-        const u = (x - inset + step) / (W - inset + 2 * step);
-        shade.addColorStop(Math.max(0, Math.min(1, u)), rgba(SAND_DEEP, Math.max(0, Math.min(0.7, slope * 0.5))));
-        glow.addColorStop(Math.max(0, Math.min(1, u)), rgba(SAND_LIT, Math.max(0, Math.min(0.28, -slope * 0.22))));
-      });
-      bctx.fillStyle = shade; bctx.fill(band);
-      bctx.globalCompositeOperation = "lighter"; bctx.fillStyle = glow; bctx.fill(band); bctx.globalCompositeOperation = "source-over";
-      // a bright line of moonlight along the crest
-      bctx.strokeStyle = rgba(SAND_LIT, 0.4 * lit * Math.min(1, p * 3)); bctx.lineWidth = 0.8 + p;
-      bctx.beginPath(); ridge.forEach(([x, y], k) => (k ? bctx.lineTo(x, y) : bctx.moveTo(x, y))); bctx.stroke();
-      // wind ripples combed down the slope, following the crest
-      const lines = 6 + Math.round(p * 18), gap = 2 + p * 5.5;
-      for (let k = 1; k <= lines; k++) {
-        bctx.strokeStyle = rgba(k % 2 ? SAND_LIT : SAND_DEEP, (k % 2 ? 0.11 : 0.14) * (1 - k / (lines + 3)));
-        bctx.lineWidth = 0.6 + p * 0.6; bctx.beginPath();
-        ridge.forEach(([x, y], n) => {
-          const yy = y + k * gap * (1 + k * 0.04) + Math.sin(x * (0.009 / (0.4 + p)) + k * 0.9 + i) * gap * (0.8 + k * 0.15);
-          n ? bctx.lineTo(x, yy) : bctx.moveTo(x, yy);
-        });
-        bctx.stroke();
-      }
-    }
-    // mist along the horizon, brightest under the tree
+    bctx.drawImage(land, -Math.max(0, Math.min(LW - W, slide)), 0, LW, H);
     bctx.globalCompositeOperation = "lighter";
-    const mist = bctx.createLinearGradient(0, hz - 70, 0, hz + depth * 0.2);
-    mist.addColorStop(0, "rgba(120,190,255,0)"); mist.addColorStop(0.45, "rgba(150,210,255,0.2)"); mist.addColorStop(1, "rgba(150,210,255,0)");
-    bctx.fillStyle = mist; bctx.fillRect(inset, hz - 70, W - inset, depth * 0.2 + 70);
-    const pool = bctx.createRadialGradient(gp.x, gp.y, 0, gp.x, gp.y, (W - inset) * 0.45);
-    pool.addColorStop(0, "rgba(200,245,255,0.3)"); pool.addColorStop(0.25, "rgba(110,200,255,0.12)"); pool.addColorStop(1, "rgba(60,120,230,0)");
-    bctx.fillStyle = pool; bctx.fillRect(0, 0, W, H);
-    // the sand falls into deep blue toward the corners, away from the tree
+    const halo = bctx.createRadialGradient(gp.x, hz * 0.6, 0, gp.x, hz * 0.6, Math.max(W, H) * 0.5);
+    halo.addColorStop(0, "rgba(70,200,240,0.2)"); halo.addColorStop(0.45, "rgba(40,120,210,0.06)"); halo.addColorStop(1, "rgba(20,60,160,0)");
+    bctx.fillStyle = halo; bctx.fillRect(0, 0, W, H);
+    bctx.save(); bctx.translate(gp.x, gp.y); bctx.scale(1, 0.32);
+    const pool = bctx.createRadialGradient(0, 0, 0, 0, 0, (W - inset) * 0.42);
+    pool.addColorStop(0, "rgba(205,245,255,0.34)"); pool.addColorStop(0.3, "rgba(110,200,255,0.1)"); pool.addColorStop(1, "rgba(60,120,230,0)");
+    bctx.fillStyle = pool; bctx.beginPath(); bctx.arc(0, 0, (W - inset) * 0.42, 0, 6.283); bctx.fill(); bctx.restore();
+    // the sand falls into deep blue toward the corners, and the words on the left get a darker field
     bctx.globalCompositeOperation = "source-over";
     const fall = bctx.createRadialGradient(gp.x, gp.y, Math.min(W, H) * 0.15, gp.x, gp.y, Math.max(W, H) * 0.95);
-    fall.addColorStop(0, "rgba(3,8,30,0)"); fall.addColorStop(0.6, "rgba(3,8,30,0.4)"); fall.addColorStop(1, "rgba(2,5,20,0.8)");
+    fall.addColorStop(0, "rgba(3,8,30,0)"); fall.addColorStop(0.6, "rgba(3,8,30,0.35)"); fall.addColorStop(1, "rgba(2,5,20,0.75)");
     bctx.fillStyle = fall; bctx.fillRect(0, hz, W, H - hz);
     const left = bctx.createLinearGradient(inset, 0, inset + (W - inset) * 0.55, 0);
-    left.addColorStop(0, "rgba(1,4,18,0.62)"); left.addColorStop(1, "rgba(1,4,18,0)");
+    left.addColorStop(0, "rgba(1,4,18,0.6)"); left.addColorStop(1, "rgba(1,4,18,0)");
     bctx.fillStyle = left; bctx.fillRect(inset, 0, (W - inset) * 0.55, H);
   }
+
 
   // ---------- grow the tree of lightning in 3D ----------
   function grow() {
@@ -211,6 +261,18 @@ const World = (() => {
     const root = { p: [0, 0, 0], parent: null, level: 0 };
     const trunkTop = { p: [0, 330, 0], parent: root, level: 0, stream: null };
     trunk = addSeg(root, trunkTop, 52, "trunk");
+    // the trunk is a braid of light: strands that flare at the foot, pinch at the waist and open
+    // into the crown, twisting a little, so its edges are torn rather than a clean column
+    strands = [];
+    for (let k = 0; k < 11; k++) {
+      const a0 = rnd() * 6.283, tw = (rnd() - 0.5) * 0.012, wob = 0.6 + rnd() * 0.6, pts = [];
+      for (let y = 0; y <= 330; y += 16.5) {
+        const u = y / 330, r = (34 * Math.pow(1 - u, 3) + 10 + 30 * Math.pow(u, 4)) * wob + (rnd() - 0.5) * 5;
+        const a = a0 + y * tw;
+        pts.push([Math.cos(a) * r + (rnd() - 0.5) * 3, y, Math.sin(a) * r + (rnd() - 0.5) * 3]);
+      }
+      strands.push({ pts, w: 1.6 + rnd() * 3.2, a: 0.5 + rnd() * 0.5 });
+    }
     // a few short roots of light splash across the sand at the base
     for (let k = 0; k < 14; k++) {
       const a = (k / 14) * Math.PI * 2 + rnd() * 0.4, r = 60 + rnd() * 150;
@@ -372,10 +434,19 @@ const World = (() => {
     sheath.addColorStop(0, "rgba(60,190,255,0)"); sheath.addColorStop(0.5, `rgba(120,225,255,${sheathA * breathe})`); sheath.addColorStop(1, "rgba(60,190,255,0)");
     ctx.fillStyle = sheath; ctx.fillRect(bx - w * 4, top0, w * 8, pr[0].y - top0);
     ctx.shadowColor = "rgba(110,225,255,0.9)"; ctx.shadowBlur = Math.min(60, w * 1.6);
-    for (const [k, a, col] of focus ? [[1.5, 0.5, FILAMENT], [0.9, 0.95, CORE], [0.45, 1, [255, 255, 255]]] : [[1.2, 0.22, CYAN], [0.5, 0.4, CYAN]]) {
+    for (const [k, a, col] of focus ? [[0.75, 0.45, FILAMENT], [0.42, 0.95, CORE], [0.18, 1, [255, 255, 255]]] : [[0.7, 0.2, CYAN], [0.3, 0.4, CYAN]]) {
       ctx.strokeStyle = rgba(col, a * breathe); ctx.lineWidth = w * k; ctx.beginPath();
       pr.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.stroke();
       ctx.shadowBlur = 0;
+    }
+    // the braid around the core
+    for (const st of strands) {
+      const sp = st.pts.map(p => project(...p)); if (sp.some(q => !q)) continue;
+      const flick = reduced ? 1 : 0.85 + 0.15 * Math.sin(t * 0.004 + st.w * 9);
+      for (const [k, a, col] of focus ? [[3.2, 0.1, CYAN], [1.2, 0.5, FILAMENT], [0.5, 0.9, CORE]] : [[2.2, 0.08, CYAN], [0.8, 0.25, CYAN]]) {
+        ctx.strokeStyle = rgba(col, a * st.a * flick * breathe); ctx.lineWidth = Math.max(0.5, st.w * s * k); ctx.beginPath();
+        sp.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.stroke();
+      }
     }
     const top = pr[pr.length - 1], base = pr[0];
     // cyan haze through the whole crown, then the white flare where trunk meets crown

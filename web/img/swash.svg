@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 12" preserveAspectRatio="none">
+  <!-- one quick stroke of a loaded brush: heavy where it lands, dragging out to a dry tail -->
+  <path d="M2 7.4 C18 5.2 44 4.1 78 4.4 C96 4.6 110 5.0 118 5.6 C104 6.1 82 6.6 58 7.2 C36 7.8 16 8.6 2 7.4 Z" fill="#8fe3ff" fill-opacity="0.9"/>
+  <path d="M10 8.6 C40 7.6 74 6.9 116 6.2" fill="none" stroke="#8fe3ff" stroke-opacity="0.45" stroke-width="0.5"/>
+  <path d="M30 4.6 C56 3.6 84 3.5 108 4.3" fill="none" stroke="#dff7ff" stroke-opacity="0.5" stroke-width="0.4"/>
+</svg>
