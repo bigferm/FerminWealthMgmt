@@ -4,6 +4,7 @@ Connect from the hub's Connections screen: enter your Plaid keys once, then clic
 "Link a bank" to open Plaid Link. Balances and 30 days of transactions are pulled read-only.
 """
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
 import httpx
@@ -50,9 +51,11 @@ class PlaidConnector(Connector):
         return self.keys_set() and bool(items())
 
     def accounts(self) -> list[Account]:
+        # every bank at once: a live balance check can take several seconds per bank
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            got = list(pool.map(lambda it: (it, call("/accounts/balance/get", {"access_token": it["token"]})), items()))
         out = []
-        for it in items():
-            resp = call("/accounts/balance/get", {"access_token": it["token"]})
+        for it, resp in got:
             inst = it.get("institution") or "Bank"
             for a in resp["accounts"]:
                 kind = TYPE_MAP.get(a["type"], "checking")
@@ -66,11 +69,11 @@ class PlaidConnector(Connector):
         return out
 
     def transactions(self, days: int = 30) -> list[Transaction]:
+        span = {"start_date": (date.today() - timedelta(days=days)).isoformat(), "end_date": date.today().isoformat()}
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            got = list(pool.map(lambda it: call("/transactions/get", {"access_token": it["token"], **span}), items()))
         out = []
-        for it in items():
-            resp = call("/transactions/get", {"access_token": it["token"],
-                                              "start_date": (date.today() - timedelta(days=days)).isoformat(),
-                                              "end_date": date.today().isoformat()})
+        for resp in got:
             for t in resp["transactions"]:
                 cat = (t.get("personal_finance_category") or {}).get("primary", "Other").replace("_", " ").title()
                 # Plaid uses positive = money out; flip to our convention
