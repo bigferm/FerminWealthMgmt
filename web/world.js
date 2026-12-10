@@ -26,7 +26,8 @@ const World = (() => {
   let segs = [], tips = [], mains = [], stars = [], comets = [], pulses = [], waves = [], ribbons = [], meteors = [];
   let focus = false, hover = null, bloom = 0, frame = 0, last = performance.now();
   let yaw = 0.35, yawVel = reduced ? 0 : 0.045, pitch = 0, drag = null, mouse = { x: 0, y: 0 };
-  let onPick = () => {}, onArrive = () => {};
+  let onPick = () => {}, onArrive = () => {}, onParallax = () => {};
+  let hiStream = null, motes = [], scanAt = 0, par = { x: 0, y: 0 }, dirty = true;
 
   // camera
   const CAM = { dist: 1380, height: 320, f: 1, cx: 0, cy: 0 };
@@ -64,13 +65,14 @@ const World = (() => {
 
   function init(bgCanvas, fxCanvas, h = {}) {
     bg = bgCanvas; fx = fxCanvas; bctx = bg.getContext("2d"); ctx = fx.getContext("2d");
-    onPick = h.onPick || onPick; onArrive = h.onArrive || onArrive; inset = h.inset || 0;
+    onPick = h.onPick || onPick; onArrive = h.onArrive || onArrive; onParallax = h.onParallax || onParallax; inset = h.inset || 0;
+    // the pointer anywhere on the page leans the camera a little, so the panels read as floating in front
+    addEventListener("pointermove", e => { mouse = { x: e.clientX, y: e.clientY }; dirty = true; }, { passive: true });
     addEventListener("resize", resize);
     fx.addEventListener("pointerdown", e => { drag = { x: e.clientX, yaw, moved: 0 }; fx.setPointerCapture(e.pointerId); });
     fx.addEventListener("pointermove", e => {
-      mouse = { x: e.clientX, y: e.clientY };
       if (drag) { const dx = e.clientX - drag.x; drag.moved = Math.max(drag.moved, Math.abs(dx)); yaw = drag.yaw - dx * 0.006; }
-      hover = pickTip(e.clientX, e.clientY);
+      const h0 = hover; hover = pickTip(e.clientX, e.clientY); if (h0 !== hover) dirty = true;
       fx.style.cursor = drag && drag.moved > 4 ? "grabbing" : hover && hover.item ? "pointer" : "grab";
     });
     fx.addEventListener("pointerup", e => {
@@ -100,6 +102,7 @@ const World = (() => {
     CAM.cy = H * 0.62; placeCamera();
     paintSky();
     if (!segs.length) grow();
+    dirty = true;
   }
 
   // ---------- the static backdrop: sky gradient and the dark plain ----------
@@ -184,6 +187,7 @@ const World = (() => {
       for (let i = 0; i < n; i++) st[Math.floor(((i + 0.5) * st.length) / n)].item = { ...list[i], stream: s.key };
     }
     if (next.ribbons) buildRibbons(next.ribbons);
+    dirty = true;
   }
 
   function buildRibbons(list) {
@@ -427,7 +431,7 @@ const World = (() => {
     ctx.globalCompositeOperation = "lighter"; ctx.lineCap = "round"; ctx.lineJoin = "round";
     for (const b of batches.values()) {
       const col = b.stream ? mix(FILAMENT, STREAM[b.stream].color, 0.55) : FILAMENT;
-      const fade = 0.22 + 0.78 * ((b.band + 0.5) / 4), w = b.w / b.n;
+      const fade = (0.22 + 0.78 * ((b.band + 0.5) / 4)) * (hiStream && b.stream === hiStream ? 1.7 : 1), w = b.w / b.n;
       const passes = mirror ? [[w * 1.2, 0.05 * fade]] : [[w * 4.5, 0.035 * fade], [w * 1.6, 0.11 * fade], [Math.max(0.5, w * 0.55), 0.75 * fade]];
       for (const [lw, a] of passes) {
         ctx.strokeStyle = rgba(col, a); ctx.lineWidth = lw; ctx.beginPath();
@@ -437,18 +441,77 @@ const World = (() => {
     }
   }
 
-  function drawGround() {
+  function drawGround(t) {
     const hz = CAM.cy + pitch * 60;
     ctx.globalCompositeOperation = "source-over";
     const g = ctx.createLinearGradient(0, hz, 0, H);
-    g.addColorStop(0, "rgba(10,22,36,0.55)"); g.addColorStop(1, "rgba(3,6,11,0.92)");
-    ctx.fillStyle = g; ctx.fillRect(0, hz, W, H - hz);
-    // concentric depth rings on the plain give it scale without a synthwave grid
+    g.addColorStop(0, "rgba(8,16,28,0.72)"); g.addColorStop(1, "rgba(3,5,9,0.96)");
+    ctx.fillStyle = g; ctx.fillRect(inset, hz, W - inset, H - hz);
     ctx.globalCompositeOperation = "lighter";
-    for (let r = 200; r <= 1600; r += 200) {
-      ctx.strokeStyle = `rgba(160,205,240,${0.05 * (1 - r / 1800)})`; ctx.lineWidth = 1; ctx.beginPath();
-      for (let k = 0; k <= 64; k++) { const a = (k / 64) * Math.PI * 2, q = project(Math.cos(a) * r, 0, Math.sin(a) * r); if (!q) continue; k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }
+    // horizon: one hairline of light where the plain meets the sky
+    ctx.strokeStyle = "rgba(170,215,255,0.16)"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(inset, hz + 0.5); ctx.lineTo(W, hz + 0.5); ctx.stroke();
+    // a fine perspective grid, brightest near the tree, fading into the distance
+    const gain = focus ? 1 : 0.45, step = 200, ext = 2400;
+    ctx.lineWidth = 1;
+    for (let axis = 0; axis < 2; axis++) for (let v = -ext; v <= ext; v += step) {
+      let prev = null;
+      for (let k = 0; k <= 16; k++) {
+        const u = -ext + (k / 16) * ext * 2, x = axis ? v : u, z = axis ? u : v, q = project(x, 0, z);
+        if (q && prev) {
+          const near = Math.max(0, 1 - Math.hypot(x, z) / ext), a = 0.075 * gain * near * near * (v % 1000 === 0 ? 1.8 : 1);
+          if (a > 0.004) { ctx.strokeStyle = `rgba(150,200,245,${a})`; ctx.beginPath(); ctx.moveTo(prev.x, prev.y); ctx.lineTo(q.x, q.y); ctx.stroke(); }
+        }
+        prev = q;
+      }
+    }
+    // the measuring ring: a slow-turning dial of ticks around the trunk, every 30 degrees a longer mark
+    const spin = reduced ? 0 : t * 0.000025;
+    for (const [R, ticks, a0] of [[640, 120, 0.16], [330, 60, 0.1]]) {
+      ctx.strokeStyle = `rgba(160,210,250,${a0 * 0.55 * gain})`; ctx.beginPath();
+      for (let k = 0; k <= 96; k++) { const an = (k / 96) * Math.PI * 2, q = project(Math.cos(an) * R, 0, Math.sin(an) * R); if (!q) continue; k ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }
       ctx.stroke();
+      for (let k = 0; k < ticks; k++) {
+        const an = (k / ticks) * Math.PI * 2 + spin * (R > 400 ? 1 : -1.6), major = k % (ticks / 12) === 0, len = major ? 34 : 12;
+        const a = project(Math.cos(an) * R, 0, Math.sin(an) * R), b = project(Math.cos(an) * (R + len), 0, Math.sin(an) * (R + len));
+        if (!a || !b) continue;
+        ctx.strokeStyle = `rgba(170,215,255,${(major ? a0 * 1.6 : a0) * depthOf(a.z) * gain})`;
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+    }
+    // the scan: every 14 s a thin ring of light sweeps out across the plain from the roots
+    if (!reduced) {
+      const age = (t - scanAt) / 6000;
+      if (age > 14000 / 6000) scanAt = t;
+      if (age >= 0 && age <= 1) {
+        const R = 60 + age * 2300, fadeA = Math.sin(Math.PI * age) * (focus ? 0.26 : 0.12);
+        for (const [dr, k] of [[0, 1], [-26, 0.35], [-58, 0.14]]) {
+          ctx.strokeStyle = `rgba(160,215,255,${fadeA * k})`; ctx.lineWidth = dr ? 1 : 1.2; ctx.beginPath();
+          for (let i = 0; i <= 120; i++) { const an = (i / 120) * Math.PI * 2, q = project(Math.cos(an) * (R + dr), 0, Math.sin(an) * (R + dr)); if (!q) continue; i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y); }
+          ctx.stroke();
+        }
+        ctx.lineWidth = 1;
+      }
+    }
+  }
+
+  // ---------- data streams: slow motes of light running from every lit tip down into the trunk ----------
+  function drawMotes(dt) {
+    if (reduced || !tips.length) return;
+    const want = focus ? 150 : 70;
+    while (motes.length < want) {
+      const lit = tips.filter(tp => tp.item), pool = lit.length ? lit : tips, tip = pool[(Math.random() * pool.length) | 0];
+      motes.push({ path: pathToTrunk(tip), u: Math.random() * 6, v: 0.004 + Math.random() * 0.006, stream: tip.stream });
+    }
+    if (motes.length > want) motes.length = want;
+    ctx.globalCompositeOperation = "lighter";
+    for (const m of motes) {
+      m.u += m.v * dt;
+      if (m.u >= m.path.length - 1) { m.u = 0; continue; }
+      const i = m.u | 0, f = m.u - i, a = m.path[i], b = m.path[i + 1];
+      const q = project(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f); if (!q) continue;
+      const d = depthOf(q.z), col = mix(FILAMENT, STREAM[m.stream].color, 0.5), lift = hiStream === m.stream ? 1.6 : 1;
+      ctx.fillStyle = rgba(col, Math.min(1, (0.18 + 0.5 * d) * lift)); const sz = 0.8 + d * 1.1;
+      ctx.fillRect(q.x - sz / 2, q.y - sz / 2, sz, sz);
     }
   }
 
@@ -471,7 +534,7 @@ const World = (() => {
       const end = pr[L - 1];
       if (d > 0.35) {
         ctx.globalCompositeOperation = "source-over";
-        ctx.font = "600 11px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif"; ctx.fillStyle = rgba(r.col, 0.9 * fade);
+        ctx.font = "500 11px 'JetBrains Mono', monospace"; ctx.fillStyle = rgba(r.col, 0.9 * fade);
         ctx.fillText(`${r.symbol} ${r.change >= 0 ? "+" : ""}${r.change.toFixed(2)}%`, end.x + 8, end.y + 4);
         ctx.globalCompositeOperation = "lighter";
       }
@@ -492,14 +555,14 @@ const World = (() => {
       let col = STREAM[tip.stream].color;
       if (typeof it.change === "number") col = it.change >= 0 ? GAIN : LOSS;
       const tw = 0.75 + 0.25 * Math.sin(t / 500 + tip.p[0]);
-      const r = (1.6 + Math.min(3.2, (it.weight || 1) * 0.3)) * (0.55 + d * 0.8) * (hover === tip ? 2 : 1);
+      const r = (1.6 + Math.min(3.2, (it.weight || 1) * 0.3)) * (0.55 + d * 0.8) * (hover === tip ? 2 : hiStream === tip.stream ? 1.3 : 1);
       glowDot(q.x, q.y, r, col, (0.35 + 0.65 * d) * tw);
     }
   }
 
   function drawLabels() {
     ctx.globalCompositeOperation = "source-over";
-    ctx.font = "500 13px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif"; ctx.textAlign = "center"; ctx.shadowColor = "rgba(0,0,0,.9)"; ctx.shadowBlur = 8;
+    ctx.font = "500 13px 'Public Sans', sans-serif"; ctx.textAlign = "center"; ctx.shadowColor = "rgba(0,0,0,.9)"; ctx.shadowBlur = 8;
     mains.forEach(g => {
       const p = g.p, q = project(p[0] * 1.25, p[1] + 40, p[2] * 1.25); if (!q) return;
       const d = depthOf(q.z); if (d < 0.3) return;
@@ -586,12 +649,12 @@ const World = (() => {
     const tip = hover, it = tip && tip.item; if (!it || !tip.q || !focus) return;
     const lines = [it.title || "", it.sub || ""].filter(Boolean).map(s => String(s).slice(0, 72));
     ctx.globalCompositeOperation = "source-over";
-    ctx.font = "600 13px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif";
+    ctx.font = "600 13px 'Public Sans', sans-serif";
     const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 26, h = 20 + lines.length * 18;
     let x = tip.q.x + 16, y = tip.q.y - h - 10; if (x + w > W - 8) x = tip.q.x - w - 16; if (y < 70) y = tip.q.y + 16;
     ctx.fillStyle = "rgba(5,12,24,0.9)"; ctx.strokeStyle = rgba(STREAM[tip.stream].color, 0.5);
     ctx.beginPath(); ctx.roundRect(x, y, w, h, 10); ctx.fill(); ctx.stroke();
-    lines.forEach((l, i) => { ctx.fillStyle = i ? "rgba(175,195,215,0.95)" : "#f1f8ff"; ctx.font = i ? "12px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif" : "600 13px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif"; ctx.fillText(l, x + 13, y + 24 + i * 18); });
+    lines.forEach((l, i) => { ctx.fillStyle = i ? "rgba(175,195,215,0.95)" : "#f1f8ff"; ctx.font = i ? "12px 'Public Sans', sans-serif" : "600 13px 'Public Sans', sans-serif"; ctx.fillText(l, x + 13, y + 24 + i * 18); });
   }
 
   function pickTip(mx, my) {
@@ -604,29 +667,35 @@ const World = (() => {
     requestAnimationFrame(loop);
     if (document.hidden) { last = now; return; }
     frame++;
-    if (!focus && !moving && frame % 2) return; // half rate while it's only a still backdrop
-    const dt = Math.min(64, now - last); last = now;
+    const busy = moving || comets.length || pulses.length || waves.length || sparks.length;
+    if (reduced && !busy && !dirty) { last = now; return; } // reduced motion: one still frame until something changes
+    if (!focus && !busy && frame % 2) return;                 // half rate while it's a backdrop to a data screen
+    const dt = Math.min(64, now - last); last = now; dirty = false;
+    const t = reduced ? 0 : now;
     steer(dt);
-    if (!drag) yaw += yawVel * dt / 1000 * (focus ? 1 : 0.6);
-    // the camera leans slightly toward the pointer for parallax
-    const targetPitch = focus && !reduced ? ((mouse.y / H) - 0.5) * 0.5 : 0;
+    if (!drag) yaw += yawVel * dt / 1000 * (focus ? 1 : 0.15);
+    // the camera leans toward the pointer; the panels shift the other way, at most 3px
+    const mx = W ? mouse.x / W - 0.5 : 0, my = H ? mouse.y / H - 0.5 : 0;
+    const targetPitch = reduced ? 0 : my * (focus ? 0.5 : 0.12);
     pitch += (targetPitch - pitch) * 0.04;
-    cosY = Math.cos(yaw + shot.yaw); sinY = Math.sin(yaw + shot.yaw);
+    const px = reduced ? 0 : -mx * 6, py = reduced ? 0 : -my * 6;
+    par.x += (px - par.x) * 0.06; par.y += (py - par.y) * 0.06;
+    onParallax(par.x, par.y);
+    cosY = Math.cos(yaw + shot.yaw + (reduced ? 0 : mx * (focus ? 0 : 0.05))); sinY = Math.sin(yaw + shot.yaw + (reduced ? 0 : mx * (focus ? 0 : 0.05)));
     ctx.clearRect(0, 0, W, H);
-    drawStars(now);
-    drawMeteors(dt);
-    drawSea(now);
-    drawDunes(now, false); // the crest the tree grows from
+    drawStars(t);
+    if (focus) drawMeteors(dt);
+    ctx.globalAlpha = 0.3; drawSea(t); ctx.globalAlpha = 1; // the woodblock sea, kept as faint night art at the horizon
+    drawGround(t);
+    drawTree(true);   // the reflection in the mirror-dark plain
+    drawMotes(dt);
     drawTree(false);
-    drawRibbons(now);
-    drawTips(now);
+    drawRibbons(t);
+    drawTips(t);
     drawLabels();
     drawComets(dt);
     drawPulses(dt);
-    drawDunes(now, true);  // nearer dunes pass in front of the roots
     drawTooltip();
-    if (focus && Math.random() < 0.03) pulseFrom(STREAMS[(Math.random() * STREAMS.length) | 0].key, null, { quiet: true, size: 1.8 });
-    if (!focus && Math.random() < 0.012) pulseFrom(STREAMS[(Math.random() * STREAMS.length) | 0].key, null, { quiet: true, size: 1.5 });
   }
 
   function placeCamera() {
@@ -659,7 +728,8 @@ const World = (() => {
 
   function setInset(px) { if (px !== inset) { inset = px; if (W) resize(); } }
 
-  function setFocus(on) { focus = on; document.body.classList.toggle("nexus", on); moving = true; }
+  function setFocus(on) { focus = on; document.body.classList.toggle("nexus", on); moving = true; dirty = true; }
+  function highlight(stream) { hiStream = stream || null; dirty = true; }
 
-  return { init, setData, pulseFrom, setFocus, travel, setInset, STREAMS };
+  return { init, setData, pulseFrom, setFocus, travel, setInset, highlight, STREAMS };
 })();

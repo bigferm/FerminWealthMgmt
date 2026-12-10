@@ -4,51 +4,87 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fermin Terminal</title>
+<link rel="preload" href="/static/fonts/PublicSans-wght.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="preload" href="/static/fonts/JetBrainsMono-wght.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="/static/app.css">
 <link rel="stylesheet" href="/static/styles.css">
 <link rel="icon" href="/static/icon.png">
 </head>
 <body>
-<canvas id="world-bg" class="world"></canvas>
-<canvas id="world-fx" class="world fx"></canvas>
+<canvas id="world-bg" class="world" aria-hidden="true"></canvas>
+<canvas id="world-fx" class="world fx" aria-label="Nexus: the tree of your finances. Drag or use the arrow keys to orbit, click a light to open it."></canvas>
 <div class="app">
-<header class="topbar">
-  <div class="brand"><span class="mark">F</span> FERMIN<span class="dim">//</span>TERMINAL</div>
-  <form id="cmd" class="cmd" autocomplete="off">
-    <span class="prompt">&gt;</span>
-    <input id="cmd-input" placeholder="Ticker or command (NVDA, NEWS, SCREEN…)  press / to focus" spellcheck="false">
-    <kbd>GO</kbd>
-  </form>
-  <button id="update-btn" class="update hidden" title="">Update ready</button>
-  <div class="clock"><span id="mkt-status" class="pill">—</span><span id="clock">--:--:--</span><span class="dim">ET</span></div>
-</header>
-<div class="tape"><div id="tape" class="tape-inner"></div></div>
-
-<div class="shell">
+  <!-- Icon rail, 56px. Each screen is marked by its own digit key; the 1px accent bar on the rail's edge is the selection. -->
   <nav class="rail" id="rail" aria-label="Screens">
-    <i class="glider" aria-hidden="true"></i>
-    <a href="#nexus" data-view="nexus" class="active"><b>1</b><span>Nexus</span></a>
+    <a class="rail-mark" href="#nexus" data-view="nexus" aria-label="Fermin Terminal, Nexus">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 21V8.5"/><path d="M12 8.5 9.6 4.2M12 8.5l2.4-4.3"/><path d="M12 12.5 7.4 9.6 4.6 8.4M12 12.5l4.6-2.9 2.8-1.2"/><path d="M12 15.5 6.4 13.4 3.8 13.8M12 15.5l5.6-2.1 2.6.4"/><path d="M8.5 21h7"/>
+        <g fill="currentColor" stroke="none"><circle cx="9.6" cy="4.2" r="1.3"/><circle cx="14.4" cy="4.2" r="1.3"/><circle cx="4.6" cy="8.4" r="1.3"/><circle cx="19.4" cy="8.4" r="1.3"/><circle cx="3.8" cy="13.8" r="1.3"/><circle cx="20.2" cy="13.8" r="1.3"/></g>
+      </svg>
+    </a>
+    <div class="rail-group">
+      <a class="rail-item" href="#nexus" data-view="nexus" aria-label="Nexus"><b>1</b><span class="tip">Nexus</span></a>
+    </div>
+    <div class="rail-group">
+      <a class="rail-item" href="#overview" data-view="overview" aria-label="Overview"><b>2</b><span class="tip">Overview</span></a>
+      <a class="rail-item" href="#portfolio" data-view="portfolio" aria-label="Portfolio"><b>3</b><span class="tip">Portfolio</span></a>
+      <a class="rail-item" href="#markets" data-view="markets" aria-label="Markets"><b>4</b><span class="tip">Markets</span></a>
+      <a class="rail-item" href="#screener" data-view="screener" aria-label="Screener"><b>5</b><span class="tip">Screener</span></a>
+    </div>
+    <div class="rail-group">
+      <a class="rail-item" href="#news" data-view="news" aria-label="Newswire"><b>6</b><span class="tip">Newswire</span></a>
+      <a class="rail-item" href="#research" data-view="research" aria-label="Research desk"><b>7</b><span class="tip">Research desk</span></a>
+      <a class="rail-item" href="#cashflow" data-view="cashflow" aria-label="Cash flow"><b>8</b><span class="tip">Cash flow</span></a>
+    </div>
+    <div class="rail-foot">
+      <a class="rail-item" href="#settings" data-view="settings" aria-label="Connect accounts"><b>9</b><span class="tip">Connect accounts</span></a>
+      <button id="refresh" class="rail-item" type="button" aria-label="Refresh all sources"><b class="glyph" aria-hidden="true">&#8635;</b><span class="tip lbl">Refresh</span></button>
+    </div>
+    <i class="rail-bar" aria-hidden="true"></i>
+  </nav>
+
+  <header class="topbar">
+    <span class="wordmark">Fermin Terminal</span>
+    <form id="cmd" class="cmd" autocomplete="off" role="search">
+      <label class="cmd-field">
+        <span class="prompt" aria-hidden="true">/</span>
+        <input id="cmd-input" placeholder="Ticker or command: NVDA, NEWS, SCREEN" spellcheck="false" aria-label="Ticker or command">
+      </label>
+    </form>
+    <div class="status">
+      <span id="mkt-status" class="pill">Market</span>
+      <span class="clock num"><span id="clock">--:--:--</span> ET</span>
+      <button id="update-btn" class="btn hidden" type="button"><i class="dot" aria-hidden="true"></i><span class="lbl">Update ready</span></button>
+    </div>
+  </header>
+
+  <div class="tape" aria-label="Market tape"><div id="tape" class="tape-inner"></div></div>
+
+  <main id="view" class="canvas live" tabindex="-1"></main>
+
+  <!-- phone: the rail folds into a bottom bar of five destinations; the rest sit under More -->
+  <nav class="bottom-bar" id="bottom-bar" aria-label="Screens">
+    <a href="#nexus" data-view="nexus"><b>1</b><span>Nexus</span></a>
     <a href="#overview" data-view="overview"><b>2</b><span>Overview</span></a>
     <a href="#portfolio" data-view="portfolio"><b>3</b><span>Portfolio</span></a>
     <a href="#markets" data-view="markets"><b>4</b><span>Markets</span></a>
-    <a href="#screener" data-view="screener"><b>5</b><span>Screener</span></a>
-    <a href="#news" data-view="news"><b>6</b><span>Newswire</span></a>
-    <a href="#research" data-view="research"><b>7</b><span>Research Desk</span></a>
-    <a href="#cashflow" data-view="cashflow"><b>8</b><span>Cash Flow</span></a>
-    <a href="#settings" data-view="settings"><b>9</b><span>Connect accounts</span></a>
-    <div class="rail-foot">
-      <button id="refresh" class="ghost"><span aria-hidden="true">↻</span> <span class="lbl">Refresh</span></button>
-      <div id="mode" class="dim small"></div>
-      <div id="version" class="dim small"></div>
-    </div>
+    <button type="button" id="more-btn" aria-expanded="false" aria-controls="more-sheet"><b>+</b><span>More</span></button>
   </nav>
-  <main id="view" class="live"></main>
+  <div class="more-sheet hidden" id="more-sheet" role="dialog" aria-modal="true" aria-label="More screens">
+    <a href="#screener" data-view="screener"><b>5</b>Screener</a>
+    <a href="#news" data-view="news"><b>6</b>Newswire</a>
+    <a href="#research" data-view="research"><b>7</b>Research desk</a>
+    <a href="#cashflow" data-view="cashflow"><b>8</b>Cash flow</a>
+    <a href="#settings" data-view="settings"><b>9</b>Connect accounts</a>
+  </div>
 </div>
 
-</div>
-<div id="drawer" class="drawer hidden">
-  <div class="drawer-head"><div id="drawer-title"></div><button class="ghost" id="drawer-close" aria-label="Close">✕</button></div>
+<div id="scrim" class="scrim hidden"></div>
+<aside id="drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+  <div class="drawer-head"><div id="drawer-title"></div><button class="icon-btn" id="drawer-close" type="button" aria-label="Close"><span aria-hidden="true">&#215;</span></button></div>
   <div id="drawer-body"></div>
-</div>
+</aside>
+
 <script src="/static/charts.js"></script>
 <script src="/static/world.js"></script>
 <script src="/static/app.js"></script>

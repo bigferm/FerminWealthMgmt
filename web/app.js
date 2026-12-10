@@ -1,11 +1,23 @@
 // Fermin Terminal front end. Plain JS, no build step.
+// Screens and their one question:
+//   Nexus        Where does my money stand right now, and what just changed?   (face: every figure in JetBrains Mono;
+//                signature: the branch filament, the tree itself with comets for real arrivals)
+//   Overview     How did my whole picture move today, and what needs a look?
+//   Portfolio    What do I hold across every broker, and in which account?
+//   Markets      How is the market moving today?
+//   Screener     Which large caps match my criteria right now?
+//   Newswire     What is being reported, and by whom?
+//   Research     What did my agents find, and are they running?
+//   Cash flow    Did more come in than went out this month?
+//   Connect      Which accounts are linked, and how do I add one?
 const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const api = async (path, opts = {}) => {
   // reads give up after 20s so a slow data source shows an error with Retry instead of a blank screen
   const ctl = !opts.method ? new AbortController() : null, timer = ctl && setTimeout(() => ctl.abort(), 20000);
   let r;
   try { r = await fetch(path, { ...opts, signal: ctl?.signal, headers: { "X-Hub": "1", ...(opts.headers || {}) } }); }
-  catch (e) { throw new Error(e.name === "AbortError" ? "the data source took too long to answer" : "the hub isn't answering"); }
+  catch (e) { throw new Error(e.name === "AbortError" ? "The data source took too long to answer" : "The hub isn't answering"); }
   finally { clearTimeout(timer); }
   if (!r.ok) { let m = `${r.status}`; try { m = (await r.json()).detail || m; } catch (_) {} throw new Error(m); }
   return r.json();
@@ -13,57 +25,102 @@ const api = async (path, opts = {}) => {
 const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
 const del = path => api(path, { method: "DELETE" });
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const usd = (v, d = 0) => (v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
-const pct = v => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
-const cls = v => (v >= 0 ? "up" : "down");
-const ago = ts => { const s = (Date.now() - ts) / 1000; return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`; };
-const every = m => m < 60 ? `every ${m} min` : m === 60 ? "hourly" : m === 720 ? "twice a day" : m === 1440 ? "daily" : m % 1440 === 0 ? `every ${m / 1440} days` : `every ${+(m / 60).toFixed(1)} hours`;
+
+// ---------- figures: separators, fixed decimals, a sign on every change, a true minus ----------
+const MINUS = "−";
+const nf = (d) => new Intl.NumberFormat("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const money = (v, d = 2) => (v < 0 ? MINUS : "") + "$" + nf(d).format(Math.abs(v));
+const smoney = (v, d = 2) => (v > 0 ? "+" : v < 0 ? MINUS : "") + "$" + nf(d).format(Math.abs(v));
+const spct = (v, d = 2) => (v > 0 ? "+" : v < 0 ? MINUS : "") + nf(d).format(Math.abs(v)) + "%";
+const kmoney = v => (v < 0 ? MINUS : "") + "$" + new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(Math.abs(v));
+const compact = v => new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(v);
+const qty = v => new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 }).format(v);
+const price = v => nf(2).format(v);
+const dir = v => (v > 0 ? "up" : v < 0 ? "down" : "muted");
+const hhmm = d => d.toTimeString().slice(0, 5);
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const ago = ts => { const s = (Date.now() - ts) / 1000; return s < 3600 ? `${Math.max(1, Math.round(s / 60))} m` : s < 86400 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} d`; };
+const every = m => !m ? "On demand" : m < 60 ? `Every ${m} min` : m === 60 ? "Hourly" : m % 1440 === 0 ? (m === 1440 ? "Daily" : `Every ${m / 1440} days`) : `Every ${+(m / 60).toFixed(1)} h`;
+const dash = '<span class="muted">–</span>';
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 const VIEW_ORDER = ["nexus", "overview", "portfolio", "markets", "screener", "news", "research", "cashflow", "settings"];
-// Editorial screen heading: index numeral, oversized title whose letters rise in, one quiet line under it
-const vhead = (title, sub = "") => `<header class="vh"><span class="vh-n num">${String(VIEW_ORDER.indexOf(state.view) + 1).padStart(2, "0")}</span>
-  <h1 aria-label="${esc(title)}">${(() => { let i = 0; return title.split(" ").map(w => `<span class="w" aria-hidden="true">${[...w].map(c => `<span style="--c:${i++}">${esc(c)}</span>`).join("")}</span>`).join(" "); })()}</h1>
-  ${sub ? `<p class="vh-sub">${sub}</p>` : ""}</header>`;
-const AGENT_COLORS = { investing: "#5aa9ff", hustle: "#2bd486", brief: "#ffb224" };
+const TITLES = { nexus: "Nexus", overview: "Overview", portfolio: "Portfolio", markets: "Markets", screener: "Screener", news: "Newswire", research: "Research desk", cashflow: "Cash flow", settings: "Connect accounts" };
+const AGENTS = { investing: "Investing", hustle: "Side hustle", brief: "Market brief" };
 
-const state = { view: "nexus", summary: null, researchFilter: "", screener: { sort: "change_pct", desc: true } };
+const state = {
+  view: "nexus", summary: null, summaryAt: null, lastGood: {},
+  portfolioInst: "", holdingsSort: { key: "value", desc: true }, nwRange: "3M", quoteRange: "6mo",
+  researchFilter: "", newsSource: "", watchSort: "change", cashCat: "",
+  screener: { sort: "change_pct", desc: true, preset: "custom", sector: "", min_change: "", max_change: "", min_price: "", max_price: "" },
+};
 
-// ---------- chrome: clock, tape, nav, command bar ----------
+// ---------- the figures that must agree, checked every time the summary arrives ----------
+const cents = v => Math.round(v * 100);
+function auditSummary(s) {
+  if (!s || !s.accounts.length) return;
+  const inst = s.institutions.reduce((a, i) => a + cents(i.balance), 0);
+  console.assert(Math.abs(inst - cents(s.net_worth)) <= s.institutions.length, "institution balances should sum to net worth", inst / 100, s.net_worth);
+  const acc = s.accounts.reduce((a, x) => a + cents(x.balance), 0);
+  console.assert(Math.abs(acc - cents(s.net_worth)) <= s.accounts.length, "account balances should sum to net worth", acc / 100, s.net_worth);
+  const pctSum = s.allocation.reduce((a, x) => a + x.pct, 0);
+  console.assert(!s.allocation.length || Math.abs(pctSum - 100) < 0.05, "allocation should sum to 100%", pctSum);
+  const allocSum = s.allocation.reduce((a, x) => a + cents(x.value), 0);
+  console.assert(Math.abs(allocSum - cents(s.assets)) <= s.allocation.length + 1, "allocation values should sum to assets", allocSum / 100, s.assets);
+  const cats = s.cashflow.categories.reduce((a, c) => a + cents(c.amount), 0);
+  console.assert(Math.abs(cats + cents(s.cashflow.out)) <= s.cashflow.categories.length, "categories should sum to money out", cats / 100, s.cashflow.out);
+  console.assert(cents(s.cashflow.in) + cents(s.cashflow.out) === cents(s.cashflow.net), "in + out should equal net", s.cashflow);
+}
+const isSample = s => !!s && s.accounts.some(a => a.source === "demo");
+
+async function summary(force) {
+  if (!state.summary || force) { state.summary = await api("/api/summary"); state.summaryAt = new Date(); auditSummary(state.summary); }
+  return state.summary;
+}
+
+// ---------- chrome: clock, session, tape ----------
 function tickClock() {
   const now = new Date(), et = new Date(now.toLocaleString("en-US", { timeZone: "America/New_York" }));
-  $("#clock").textContent = et.toTimeString().slice(0, 8);
-  const mins = et.getHours() * 60 + et.getMinutes(), wd = et.getDay();
-  const open = wd > 0 && wd < 6 && mins >= 570 && mins < 960;
-  const pre = wd > 0 && wd < 6 && mins >= 240 && mins < 570;
+  const t = et.toTimeString();
+  $("#clock").innerHTML = `${t.slice(0, 5)}<span class="sec">${t.slice(5, 8)}</span>`;
+  const mins = et.getHours() * 60 + et.getMinutes(), wd = et.getDay(), weekday = wd > 0 && wd < 6;
+  const open = weekday && mins >= 570 && mins < 960, pre = weekday && mins >= 240 && mins < 570, after = weekday && mins >= 960 && mins < 1200;
   const pill = $("#mkt-status");
-  pill.textContent = open ? "NYSE OPEN" : pre ? "PRE-MARKET" : "NYSE CLOSED";
-  pill.className = "pill " + (open ? "open" : "closed");
+  const txt = open ? "Market open" : pre ? "Pre-market" : after ? "After hours" : 'Market closed<span class="long">, opens 09:30 ET</span>';
+  if (pill.innerHTML !== txt) { pill.innerHTML = txt; pill.className = "pill " + (open ? "pos" : pre || after ? "warn" : ""); }
 }
 
 async function loadTape() {
   try {
     const [idx, wl] = await Promise.all([api("/api/market/indices"), api("/api/market/watchlist")]);
-    const items = [...idx, ...wl].map(q => `<span><b>${esc(q.name || q.symbol)}</b><span class="num">${q.price.toLocaleString()}</span> <span class="num ${cls(q.change_pct)}">${pct(q.change_pct)}</span></span>`).join("");
-    $("#tape").innerHTML = items + items;
+    const items = [...idx, ...wl].map(q => `<span><b>${esc(q.symbol.replace(/^\^/, ""))}</b>${price(q.price)} <span class="${dir(q.change_pct)}">${spct(q.change_pct)}</span></span>`).join("");
+    $("#tape").innerHTML = items + (reducedMotion ? "" : items);
   } catch (e) { console.warn(e); }
 }
 
+// ---------- navigation: the rail, digit keys, the command bar ----------
 function go(view) {
   if (!views[view]) return;
   const changed = view !== state.view;
   state.view = view;
-  document.querySelectorAll("#rail a").forEach(a => { const on = a.dataset.view === view; a.classList.toggle("active", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
-  moveGlider();
+  $$("[data-view]").forEach(a => { const on = a.dataset.view === view && !a.classList.contains("rail-mark"); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
+  placeRailBar();
+  $("#more-sheet").classList.add("hidden"); $("#more-btn").setAttribute("aria-expanded", "false");
   if (location.hash.slice(1) !== view) history.replaceState(null, "", "#" + view);
+  document.title = `${TITLES[view]} · Fermin Terminal`;
   World.setFocus(view === "nexus");
   World.travel(view);
+  World.highlight(null);
   render(changed);
 }
 
-// the active marker slides between rail items instead of jumping
-function moveGlider() {
-  const a = $("#rail a.active"), g = $("#rail .glider");
-  if (!a || !g) return;
-  g.style.transform = `translateY(${a.offsetTop}px)`; g.style.height = a.offsetHeight + "px";
+// the rail's selection is a 1px accent bar on its own edge, as tall as the digit, sliding between items
+function placeRailBar() {
+  const a = $("#rail .rail-item[aria-current='page']"), rail = $("#rail");
+  if (!a) return;
+  rail.style.setProperty("--bar-y", `${a.offsetTop + (a.offsetHeight - 16) / 2}px`);
+  const b = $("#bottom-bar [aria-current='page'] span");
+  if (b) b.parentElement.style.setProperty("--lw", b.offsetWidth + "px");
 }
 
 const COMMANDS = { NEWS: "news", N: "news", SCREEN: "screener", EQS: "screener", PORT: "portfolio", PF: "portfolio",
@@ -74,305 +131,567 @@ $("#cmd").addEventListener("submit", e => {
   const v = $("#cmd-input").value.trim().toUpperCase().replace(/\s+GO$/, "");
   if (!v) return;
   $("#cmd-input").value = ""; $("#cmd-input").blur();
-  if (COMMANDS[v]) go(COMMANDS[v]); else openQuote(v);
+  if (COMMANDS[v]) go(COMMANDS[v]); else openQuote(v, $("#cmd-input"));
 });
 document.addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") { if (e.key === "Escape") e.target.blur(); return; }
-  if (e.key === "/") { e.preventDefault(); $("#cmd-input").focus(); }
-  if (e.key === "Escape") closeDrawer();
-  const n = parseInt(e.key, 10); const links = [...document.querySelectorAll("#rail a")];
-  if (n >= 1 && n <= links.length) go(links[n - 1].dataset.view);
+  if (e.key === "Escape" && !$("#drawer").classList.contains("hidden")) { e.preventDefault(); closeDrawer(); return; }
+  if (e.key === "Escape" && !$("#more-sheet").classList.contains("hidden")) { $("#more-sheet").classList.add("hidden"); $("#more-btn").setAttribute("aria-expanded", "false"); $("#more-btn").focus(); return; }
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) { if (e.key === "Escape") { e.target.value = e.target.id === "cmd-input" ? "" : e.target.value; e.target.blur(); } return; }
+  if (!$("#drawer").classList.contains("hidden")) { if (e.key === "Tab") trapTab(e); return; }
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === "/") { e.preventDefault(); $("#cmd-input").focus(); return; }
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= 9) go(VIEW_ORDER[n - 1]);
 });
-$("#rail").addEventListener("click", e => { const a = e.target.closest("a[data-view]"); if (a) { e.preventDefault(); go(a.dataset.view); } });
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[data-view]");
+  if (a) { e.preventDefault(); go(a.dataset.view); }
+});
+$("#more-btn").addEventListener("click", () => {
+  const sh = $("#more-sheet"), open = sh.classList.toggle("hidden") === false;
+  $("#more-btn").setAttribute("aria-expanded", String(open));
+  if (open) sh.querySelector("a")?.focus();
+});
 $("#refresh").addEventListener("click", async () => {
-  const lbl = $("#refresh .lbl"), btn = $("#refresh");
-  btn.disabled = true; lbl.textContent = "Refreshing…";
+  const btn = $("#refresh"), lbl = $("#refresh .lbl");
+  btn.disabled = true; lbl.textContent = "Refreshing";
   try { await api("/api/refresh", { method: "POST" }); state.summary = null; await Promise.all([render(), loadTape()]); }
+  catch (e) { console.warn(e); }
   finally { btn.disabled = false; lbl.textContent = "Refresh"; }
 });
-$("#drawer-close").addEventListener("click", closeDrawer);
-function closeDrawer() { $("#drawer").classList.add("hidden"); }
 
-async function summary(force) {
-  if (!state.summary || force) state.summary = await api("/api/summary");
-  return state.summary;
+// ---------- the filament: every selection is one 1px accent line as wide as its label ----------
+const lastFil = {};
+function placeFilaments(root = document, animate = true) {
+  $$(".tabs, .range, [data-filament]", root).forEach(box => {
+    const fil = box.querySelector(":scope > .filament");
+    const sel = box.querySelector('[aria-selected="true"], [aria-pressed="true"]');
+    if (!fil) return;
+    if (!sel) { fil.style.width = "0px"; return; }
+    const lbl = sel.querySelector(".lbl") || sel, bb = box.getBoundingClientRect(), lb = lbl.getBoundingClientRect();
+    const left = lb.left - bb.left + box.scrollLeft, width = lb.width, key = box.id;
+    const prev = key && lastFil[key];
+    if (prev && animate && !reducedMotion && (prev.left !== left || prev.width !== width)) {
+      fil.style.transition = "none"; fil.style.left = prev.left + "px"; fil.style.width = prev.width + "px";
+      void fil.offsetWidth; fil.style.transition = "";
+    }
+    fil.style.left = left + "px"; fil.style.width = width + "px";
+    if (key) lastFil[key] = { left, width };
+  });
+  // institution cells: the accent line under the selected cell's label
+  $$(".kpis.click .kpi[aria-pressed='true']", root).forEach(k => { const l = k.querySelector(".kpi-label"), t = k.querySelector(".kpi-label .lbl"); if (l && t) k.style.setProperty("--label-w", Math.round(t.getBoundingClientRect().right - l.getBoundingClientRect().left) + "px"); });
 }
+// arrow keys move between tabs; the panel follows
+document.addEventListener("keydown", e => {
+  const tab = e.target.closest?.('[role="tab"]');
+  if (!tab || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+  const tabs = $$('[role="tab"]', tab.parentElement), i = tabs.indexOf(tab);
+  const j = e.key === "Home" ? 0 : e.key === "End" ? tabs.length - 1 : (i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length;
+  e.preventDefault(); tabs[j].focus(); tabs[j].click();
+});
 
-// ---------- quote drawer ----------
-async function openQuote(sym) {
-  $("#drawer").classList.remove("hidden");
-  $("#drawer-title").innerHTML = `<span class="sym" style="font-size:16px">${esc(sym)}</span>`;
-  $("#drawer-body").innerHTML = '<div class="empty">Loading…</div>';
+const tabs = (id, items, selected, label) => `<div class="tabs" role="tablist" id="${id}" aria-label="${esc(label)}">${items.map(t =>
+  `<button type="button" role="tab" data-fk="${id}:${esc(t.key)}" data-tab="${esc(t.key)}" aria-selected="${t.key === selected}" tabindex="${t.key === selected ? 0 : -1}"><span class="lbl">${esc(t.label)}</span>${t.count != null ? `<span class="count">${t.count}</span>` : ""}</button>`).join("")}<i class="filament" aria-hidden="true"></i></div>`;
+const rangeSel = (id, opts, selected, stamp = "") => `<div class="range" id="${id}" role="group" aria-label="Range">${opts.map(o => { const [val, lab] = Array.isArray(o) ? o : [o, o];
+  return `<button type="button" data-fk="${id}:${val}" data-range="${val}" aria-pressed="${val === selected}"><span class="lbl">${lab}</span></button>`; }).join("")}${stamp ? `<span class="stamp">${stamp}</span>` : ""}<i class="filament" aria-hidden="true"></i></div>`;
+
+// ---------- view header: noun title, scope, one finding, the sample-data notice ----------
+function vhead(title, { sub = "", finding = "", actions = "", sample = false } = {}) {
+  return `<header class="vh"><div><h1>${esc(title)}</h1>${sub ? `<p class="sub">${sub}</p>` : ""}${finding ? `<p class="finding">${finding}</p>` : ""}
+    ${sample ? '<p class="notice">Sample data. Connect an account to see your own.</p>' : ""}</div>${actions ? `<div class="vh-actions">${actions}</div>` : ""}</header>`;
+}
+const rule = '<div class="vh-rule" aria-hidden="true"></div>';
+const synced = () => state.summaryAt ? `synced ${hhmm(state.summaryAt)}` : "";
+const blockError = (what, err) => `<div class="err" role="status">Couldn't load ${esc(what)}${err ? `: ${esc(err.message || err)}` : ""}.${state.lastGood[state.view] ? ` Last updated ${hhmm(state.lastGood[state.view])}.` : ""} <button type="button" class="btn text" data-retry>Retry</button></div>`;
+const noAccounts = what => `<div class="first-run"><p>No accounts linked yet. Connect Robinhood, Schwab or a bank to see ${what} here.</p><a class="btn primary" href="#settings" data-view="settings">Connect an account</a></div>`;
+// line-chart helpers: a y-range fitted to the data (not pinned to zero) and five evenly spaced dates
+const fitMin = vals => { const lo = Math.min(...vals), hi = Math.max(...vals); return lo - Math.max((hi - lo) * 0.15, Math.abs(lo) * 0.01); };
+const fiveDates = n => [...new Set([0, 1, 2, 3, 4].map(k => Math.round((k * (n - 1)) / 4)))];
+const opt = (p, empty = null) => p.catch(e => (empty === null ? { __error: e } : empty));
+const failed = x => x && x.__error;
+
+// ---------- the quote drawer and the connection forms share one drawer ----------
+let drawerTrigger = null, drawerTimer = null;
+function openDrawer(titleHtml, bodyHtml, trigger) {
+  clearTimeout(drawerTimer);
+  const d = $("#drawer"), sc = $("#scrim");
+  if (d.classList.contains("hidden")) drawerTrigger = trigger || document.activeElement;
+  $("#drawer-title").innerHTML = titleHtml; $("#drawer-body").innerHTML = bodyHtml; $("#drawer-body").scrollTop = 0;
+  d.classList.remove("hidden"); sc.classList.remove("hidden");
+  requestAnimationFrame(() => { d.classList.add("open"); sc.classList.add("open"); });
+  $("#drawer-close").focus({ preventScroll: true });
+}
+function closeDrawer() {
+  const d = $("#drawer"), sc = $("#scrim");
+  if (d.classList.contains("hidden")) return;
+  d.classList.remove("open"); sc.classList.remove("open");
+  drawerTimer = setTimeout(() => { d.classList.add("hidden"); sc.classList.add("hidden"); }, reducedMotion ? 0 : 150);
+  const t = drawerTrigger; drawerTrigger = null;
+  if (t && document.contains(t)) t.focus({ preventScroll: true });
+}
+function trapTab(e) {
+  const f = $$('#drawer button, #drawer a[href], #drawer input, #drawer select, #drawer [tabindex="0"]').filter(x => !x.disabled && x.offsetParent);
+  if (!f.length) return;
+  const first = f[0], last = f.at(-1);
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+$("#drawer-close").addEventListener("click", closeDrawer);
+$("#scrim").addEventListener("click", closeDrawer);
+
+async function openQuote(sym, trigger) {
+  sym = String(sym).toUpperCase();
+  const held = state.summary?.top_holdings.find(h => h.symbol === sym);
+  openDrawer(`<span class="q-sym">${esc(sym)}</span><span class="q-name">${esc(held?.name || "")}</span>`,
+    `<div class="q-price"><span class="sk a"></span></div><div class="q-change"><span class="sk"></span></div><div class="chart mt" id="q-chart" style="height:200px"></div>`, trigger);
   try {
     const { quote: q } = await api(`/api/market/quote/${encodeURIComponent(sym)}`);
-    const s = state.summary?.top_holdings.find(h => h.symbol === sym);
+    if ($("#drawer-title .q-sym")?.textContent !== sym) return;
+    if (q.name && q.name !== sym) $("#drawer-title .q-name").textContent = q.name;
+    const prev = q.change != null ? q.price - q.change : null;
     $("#drawer-body").innerHTML = `
-      <div class="kpi"><div class="value">${q.price.toLocaleString(undefined, { minimumFractionDigits: 2 })}</div>
-      <div class="sub ${cls(q.change_pct)}">${q.change >= 0 ? "+" : ""}${q.change.toFixed(2)} (${pct(q.change_pct)}) <span class="dim">· vol ${q.volume.toLocaleString()} · ${esc(q.source)}</span></div></div>
-      <div style="margin:14px 0 6px" class="seg" id="periods">${["1mo", "3mo", "6mo", "1y", "5y"].map(p => `<button data-p="${p}" class="${p === "6mo" ? "on" : ""}">${p.toUpperCase()}</button>`).join("")}</div>
-      <div id="q-chart"></div>
-      ${s ? `<div class="panel" style="margin-top:14px"><div class="panel-h">Your position</div>
-        <div class="list-row"><span class="dim">Shares</span><span class="num">${s.quantity.toLocaleString()}</span></div>
-        <div class="list-row"><span class="dim">Market value</span><span class="num">${usd(s.value, 2)}</span></div>
-        <div class="list-row"><span class="dim">Total gain</span><span class="num ${cls(s.gain)}">${usd(s.gain, 2)} (${pct(s.gain_pct)})</span></div>
-        <div class="list-row"><span class="dim">Weight</span><span class="num">${s.weight.toFixed(1)}%</span></div>
-        <div class="list-row"><span class="dim">Held at</span><span>${s.accounts.map(esc).join(", ")}</span></div></div>` : ""}
-      <div style="margin-top:14px" class="dim small">Links: <a class="amber" target="_blank" rel="noopener" href="https://finviz.com/quote.ashx?t=${encodeURIComponent(sym)}">Finviz</a> ·
-        <a class="amber" target="_blank" rel="noopener" href="https://finance.yahoo.com/quote/${encodeURIComponent(sym)}">Yahoo</a> ·
-        <a class="amber" target="_blank" rel="noopener" href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(sym)}">SEC filings</a></div>`;
+      <div class="q-price">${price(q.price)}</div>
+      <div class="q-change ${dir(q.change_pct)}">${q.change != null ? smoney(q.change).replace("$", "") + " " : ""}(${spct(q.change_pct)}) today</div>
+      <div class="chart mt" id="q-chart"></div>
+      ${rangeSel("q-range", [["1mo", "1M"], ["3mo", "3M"], ["6mo", "6M"], ["1y", "1Y"], ["5y", "5Y"]], state.quoteRange)}
+      <dl class="facts">
+        <div><dt>Prev close</dt><dd>${prev != null ? price(prev) : dash}</dd></div>
+        <div><dt>Volume</dt><dd>${q.volume != null ? compact(q.volume) : dash}</dd></div>
+        <div><dt>Period high</dt><dd id="q-hi">${dash}</dd></div>
+        <div><dt>Period low</dt><dd id="q-lo">${dash}</dd></div>
+      </dl>
+      ${held ? `<div class="held"><h3>Your position</h3><div class="list">
+        <div class="li"><span class="muted">Shares</span><span class="num">${qty(held.quantity)} sh</span></div>
+        <div class="li"><span class="muted">Market value</span><span class="num">${money(held.value)}</span></div>
+        <div class="li"><span class="muted">Total gain</span><span class="num">${smoney(held.gain)} <span class="muted">${spct(held.gain_pct, 1)}</span></span></div>
+        <div class="li"><span class="muted">Weight</span><span class="num">${nf(1).format(held.weight)}%</span></div>
+        <div class="li"><span class="muted">Held at</span><span>${held.accounts.map(esc).join(", ")}</span></div></div></div>` : ""}
+      <p class="disclaimer">Quotes from ${esc(q.source === "demo" ? "the sample feed" : q.source || "the market feed")}.</p>
+      <div class="ext"><a class="btn text" target="_blank" rel="noopener" href="https://finviz.com/quote.ashx?t=${encodeURIComponent(sym)}">Finviz</a>
+        <a class="btn text" target="_blank" rel="noopener" href="https://finance.yahoo.com/quote/${encodeURIComponent(sym)}">Yahoo Finance</a>
+        <a class="btn text" target="_blank" rel="noopener" href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(sym)}">SEC filings</a></div>`;
     const draw = async p => {
-      const h = await api(`/api/market/history/${encodeURIComponent(sym)}?period=${p}`);
-      Charts.line($("#q-chart"), h.map(r => ({ x: r.date, y: r.close })), { height: 240, yFormat: v => v.toFixed(2) });
+      const box = $("#q-chart"); if (!box) return;
+      box.classList.add("busy");
+      try {
+        const h = await api(`/api/market/history/${encodeURIComponent(sym)}?period=${p}`);
+        if (!$("#q-chart") || state.quoteRange !== p) return;
+        box.classList.remove("busy");
+        if (!h.length) { box.innerHTML = '<div class="empty">No price history for this range.</div>'; return; }
+        Charts.line(box, { labels: h.map(r => r.date), series: [{ name: sym, values: h.map(r => r.close) }], format: price, height: 200, endLabel: true, min: fitMin(h.map(r => r.close)), xAt: fiveDates(h.length) });
+        const closes = h.map(r => r.close);
+        $("#q-hi").textContent = price(Math.max(...closes)); $("#q-lo").textContent = price(Math.min(...closes));
+      } catch (e) { box.classList.remove("busy"); box.innerHTML = `<div class="empty">Couldn't load the price history. ${esc(e.message)}.</div>`; }
     };
-    $("#periods").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; document.querySelectorAll("#periods button").forEach(x => x.classList.toggle("on", x === b)); draw(b.dataset.p); });
-    draw("6mo");
-  } catch (e) { $("#drawer-body").innerHTML = `<div class="empty">Couldn't load ${esc(sym)}</div>`; }
+    $("#q-range").addEventListener("click", e => {
+      const b = e.target.closest("[data-range]"); if (!b) return;
+      state.quoteRange = b.dataset.range;
+      $$("#q-range [data-range]").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+      placeFilaments($("#drawer")); draw(state.quoteRange);
+    });
+    requestAnimationFrame(() => placeFilaments($("#drawer"), false));
+    draw(state.quoteRange);
+  } catch (e) {
+    $("#drawer-body").innerHTML = `<div class="err">Couldn't load ${esc(sym)}: ${esc(e.message)}. <button type="button" class="btn text" id="q-retry">Retry</button></div>`;
+    $("#q-retry").addEventListener("click", () => openQuote(sym));
+  }
+}
+
+// ---------- shared blocks ----------
+function holdingsTable(rows, { sortable = false, id = "hold" } = {}) {
+  const st = state.holdingsSort;
+  const head = (k, label, n, cls = "") => sortable && k
+    ? `<th class="sort ${n ? "n" : ""} ${cls}" ${st.key === k ? `aria-sort="${st.desc ? "descending" : "ascending"}"` : ""}><button type="button" data-sort="${k}" data-fk="${id}:sort:${k}"><span class="lbl">${label}</span>${st.key === k ? '<span class="arrow" aria-hidden="true">▾</span>' : ""}</button></th>`
+    : `<th class="${n ? "n" : ""} ${cls}">${label}</th>`;
+  if (!rows.length) return `<div class="empty">No positions here. This institution holds cash only.</div>`;
+  return `<div class="table-wrap"><table class="rt holdings"><thead><tr>${head(null, "Symbol")}${head(null, "Qty", 1, "hide-md")}${head("value", "Value", 1)}${head("day_change_pct", "Today", 1)}${head("gain", "Gain", 1)}${head("weight", "Weight", 1)}${head(null, "Where", 0, "hide-md")}</tr></thead><tbody>
+  ${rows.map(h => `<tr class="click" tabindex="0" data-sym="${esc(h.symbol)}" data-key="h:${esc(h.symbol)}" aria-label="${esc(h.symbol)}, open quote">
+    <td class="sym l1">${esc(h.symbol)}<span class="sub">${esc(h.name)}</span></td><td class="n num l2 hide-md">${qty(h.quantity)}</td>
+    <td class="n num l1k" data-live="v:${esc(h.symbol)}">${money(h.value)}</td><td class="n num l2 ${dir(h.day_change_pct)}">${spct(h.day_change_pct)}</td>
+    <td class="n num l2">${smoney(h.gain)}<span class="sub num">${spct(h.gain_pct, 1)}</span></td>
+    <td class="n l2"><span class="weight num">${nf(1).format(h.weight)}%<i style="--w:${Math.min(100, h.weight * 4).toFixed(1)}%"></i></span></td>
+    <td class="meta l2 hide-md where">${h.accounts.map(esc).join(", ")}</td></tr>`).join("")}</tbody></table></div>`;
+}
+
+// share of a whole: a thin ring, the largest part in the one hue, the rest in greys, 2px seams, five parts at most
+function allocation(parts, total, el) {
+  const top = parts.slice(0, 4), rest = parts.slice(4).reduce((a, p) => a + p.value, 0);
+  const items = rest > 0 ? [...top, { label: "Other", value: rest }] : top;
+  const sum = items.reduce((a, p) => a + p.value, 0) || 1;
+  const styles = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-3)", "var(--chart-3)"], ops = [1, 1, 1, 0.7, 0.45];
+  const R = 62, C = 2 * Math.PI * R, gap = items.length > 1 ? 2 : 0;
+  let off = 0;
+  const arcs = items.map((p, i) => {
+    const len = (p.value / sum) * C, a = `<path class="seg" data-i="${i}" d="M70 8a62 62 0 1 1 -0.01 0" fill="none" stroke="${styles[i]}" stroke-opacity="${ops[i]}" stroke-width="12" stroke-dasharray="${Math.max(0, len - gap).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;
+    off += len; return a;
+  }).join("");
+  el.innerHTML = `<div class="alloc"><svg viewBox="0 0 140 140" width="140" height="140" role="img" aria-label="Allocation: ${items.map(p => `${esc(p.label)} ${nf(1).format(p.value / sum * 100)}%`).join(", ")}">${arcs}
+    <text x="70" y="70" text-anchor="middle" class="ring-label">${kmoney(total)}</text><text x="70" y="88" text-anchor="middle" class="ring-sub">assets</text></svg>
+    <div class="list">${items.map((p, i) => `<div class="li three" data-i="${i}"><span class="t"><i class="swatch" style="background:${styles[i]};opacity:${ops[i]}"></i>${esc(p.label)}</span><span class="num muted">${nf(1).format(p.value / sum * 100)}%</span><span class="num">${money(p.value)}</span></div>`).join("")}</div></div>`;
+  const box = el.querySelector(".alloc");
+  box.querySelectorAll(".li").forEach(li => {
+    li.addEventListener("pointerenter", () => { box.classList.add("dim"); box.querySelector(`.seg[data-i="${li.dataset.i}"]`)?.classList.add("on"); });
+    li.addEventListener("pointerleave", () => { box.classList.remove("dim"); box.querySelectorAll(".seg").forEach(s => s.classList.remove("on")); });
+  });
 }
 
 // ---------- views ----------
 const views = {};
 
-// Shown wherever account data would go before anything is connected
-const emptyAccounts = (what) => `<div class="panel empty-state">
-  <h2>Connect an account to see ${what}</h2>
-  <p class="dim">Link Robinhood, Schwab, your banks, or upload a statement. Your real balances, holdings and spending show up here as soon as one is connected.</p>
-  <a class="btn" href="#settings">Connect an account</a></div>`;
+views.nexus = async (root) => {
+  let err = null;
+  const s = await summary().catch(e => { err = e; return null; });
+  const v = root;
+  v.innerHTML = `<div class="nexus-hud">
+    <section class="hud hud-worth panel" id="hud-worth" aria-label="Net worth"></section>
+    <section class="hud hud-inflow panel" aria-labelledby="inflow-h"><header><h2 id="inflow-h">Just arrived</h2><span class="meta" id="inflow-meta"></span></header><div class="list" id="inflow"></div></section>
+    <section class="hud hud-branches panel" aria-labelledby="branch-h"><header><h2 id="branch-h">Branches</h2></header><div class="branch-key" id="branch-key"></div>
+      <p class="hint">Drag or use the arrow keys to orbit, scroll to move closer, click a light to open it.</p></section></div>`;
+  if (err) $("#hud-worth", root).innerHTML = `<h1 class="vh-h">Nexus</h1><div class="kpi-label">Net worth</div>${blockError("net worth", err)}`;
+  else updateWorthHud(s, root);
+  drawInflow(false, root);
+  drawBranchKey(root);
+};
 
-views.overview = async () => {
-  const opt = (p, empty) => p.catch(() => empty); // side panels are optional; the overview still opens without them
-  const [s, hist, idx, res, newsItems] = await Promise.all([summary(), opt(api("/api/networth/history"), []), opt(api("/api/market/indices"), []), opt(api("/api/research?limit=6"), { notes: [] }), opt(api("/api/news?limit=8"), [])]);
-  const v = $("#view");
-  if (!s.accounts.length) {
-    v.innerHTML = `${vhead("Overview", `${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}`)}
-      ${emptyAccounts("your net worth")}
-      <div class="grid g-3" style="margin-top:14px">
-        <div class="panel"><div class="panel-h">Markets</div>${idx.map(q => `<div class="list-row"><span>${esc(q.name)}</span><span class="num">${q.price.toLocaleString()} <span class="${cls(q.change_pct)}">${pct(q.change_pct)}</span></span></div>`).join("")}</div>
-        <div class="panel"><div class="panel-h">Research desk <a class="amber small" href="#research">Open</a></div>${res.notes.length ? res.notes.map(n => `<div class="list-row" style="display:block"><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}</div>`).join("") : '<div class="empty">No research yet. See the Research Desk to turn it on.</div>'}</div>
-        <div class="panel"><div class="panel-h">Headlines <a class="amber small" href="#news">Open</a></div>${newsItems.map(n => `<div class="list-row" style="display:block"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="dim small">${esc(n.source)}</div></div>`).join("")}</div>
-      </div>`;
-    return;
+views.overview = async (root) => {
+  const [s, hist, idx, res, news] = await Promise.all([summary(), opt(api("/api/networth/history")), opt(api("/api/market/indices")), opt(api("/api/research?limit=6")), opt(api("/api/news?limit=8"))]);
+  const v = root, has = s.accounts.length > 0;
+  const now = new Date(), date = now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" });
+  let finding = "";
+  if (has && s.top_holdings.length) {
+    const lead = [...s.top_holdings].sort((a, b) => Math.abs(b.value * b.day_change_pct) - Math.abs(a.value * a.day_change_pct))[0];
+    finding = `Day's move <span class="num ${dir(s.day_change)}">${smoney(s.day_change)}</span>, led by ${esc(lead.symbol)} <span class="num ${dir(lead.day_change_pct)}">${spct(lead.day_change_pct)}</span>`;
   }
+  if (s.errors.length) finding = `<span class="err">${s.errors.map(esc).join(" · ")}. <button type="button" class="btn text" data-retry>Retry</button></span>`;
+  const cf = s.cashflow;
+  const listRows = (rows, cap = 5) => rows.slice(0, cap);
   v.innerHTML = `
-    ${vhead("Overview", `${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}`)}
-    ${s.errors.length ? `<div class="panel" style="border-color:#ff546866;margin-bottom:14px"><span class="down">Some sources failed:</span> ${s.errors.map(esc).join(" · ")}</div>` : ""}
-    <div class="grid g-4">
-      <div class="panel kpi hero"><div class="label">Net worth</div><div class="value num" data-count="${s.net_worth}">${usd(s.net_worth)}</div><div class="sub dim">${s.accounts.length} accounts · ${s.institutions.length} institutions</div></div>
-      <div class="panel kpi"><div class="label">Today</div><div class="value num ${cls(s.day_change)}">${s.day_change >= 0 ? "+" : ""}${usd(s.day_change)}</div><div class="sub ${cls(s.day_change_pct)}">${pct(s.day_change_pct)} on invested</div></div>
-      <div class="panel kpi"><div class="label">Invested</div><div class="value num" data-count="${s.invested}">${usd(s.invested)}</div><div class="sub dim">across brokerage + retirement</div></div>
-      <div class="panel kpi"><div class="label">30-day cash flow</div><div class="value num ${cls(s.cashflow.net)}">${usd(s.cashflow.net)}</div><div class="sub dim">in ${usd(s.cashflow.in)} · out ${usd(-s.cashflow.out)}</div></div>
+    ${vhead("Overview", { sub: `${date} · All accounts${synced() ? " · " + synced() : ""}`, finding, sample: isSample(s),
+      actions: `<button type="button" class="btn opt" data-refresh>Refresh</button><a class="btn" href="#portfolio" data-view="portfolio">Open portfolio</a>` })}
+    ${rule}
+    <div class="kpis k4" aria-label="Headline figures">
+      <div class="kpi"><div class="kpi-label">Net worth</div><div class="kpi-value answer num" data-live="nw">${has ? money(s.net_worth) : dash}</div><div class="delta">${has ? `<span class="num">${s.accounts.length}</span> accounts · <span class="num">${s.institutions.length}</span> institutions` : "No accounts linked"}</div></div>
+      <div class="kpi"><div class="kpi-label">Day's move</div><div class="kpi-value num ${has ? dir(s.day_change) : ""}" data-live="dm">${has ? smoney(s.day_change) : dash}</div><div class="delta">${has ? `<span class="num ${dir(s.day_change_pct)}">${spct(s.day_change_pct)}</span> <span class="muted">on invested</span>` : ""}</div></div>
+      <div class="kpi"><div class="kpi-label">Invested</div><div class="kpi-value num">${has ? money(s.invested) : dash}</div><div class="delta"><span class="muted">${has ? "Brokerage and retirement" : ""}</span></div></div>
+      <div class="kpi"><div class="kpi-label">30-day cash flow</div><div class="kpi-value num">${has ? smoney(cf.net) : dash}</div><div class="delta">${has ? `In <span class="num">${money(cf.in)}</span> · out <span class="num">${money(-cf.out)}</span>` : ""}</div></div>
     </div>
-    <div class="grid g-21" style="margin-top:14px">
-      <div class="panel"><div class="panel-h">Net worth history <span class="dim small">snapshots every 6h</span></div><div id="nw-chart"></div></div>
-      <div class="panel"><div class="panel-h">Allocation</div><div style="display:flex;gap:16px;align-items:center"><div id="alloc"></div><div class="legend" id="alloc-legend" style="flex:1"></div></div></div>
+    ${has ? `<div class="grid mt">
+      <section class="panel c-8" aria-labelledby="nw-h"><header><h2 id="nw-h">Net worth</h2></header><div class="chart" id="nw-chart"></div><div id="nw-range-slot"></div></section>
+      <section class="panel c-4" aria-labelledby="al-h"><header><h2 id="al-h">Allocation</h2><span class="meta">All accounts</span></header><div id="alloc"></div></section>
+    </div>` : `<section class="panel mt">${noAccounts("your net worth, allocation and holdings")}</section>`}
+    <div class="grid mt">
+      <section class="panel c-4" aria-labelledby="mk-h"><header><h2 id="mk-h">Markets</h2><a class="card-link" href="#markets" data-view="markets">View all</a></header>
+        ${failed(idx) ? blockError("quotes", idx.__error) : `<div class="list">${listRows(idx).map(q => `<button type="button" class="li act three" data-sym="${esc(q.symbol)}" data-key="m:${esc(q.symbol)}"><span class="t">${esc(q.name)}</span><span class="num muted" data-live="mi:${esc(q.symbol)}">${price(q.price)}</span><span class="num ${dir(q.change_pct)}">${spct(q.change_pct)}</span></button>`).join("") || '<div class="empty">No index quotes right now.</div>'}</div>`}</section>
+      <section class="panel c-4" aria-labelledby="rs-h"><header><h2 id="rs-h">Research desk</h2><a class="card-link" href="#research" data-view="research">View all</a></header>
+        ${failed(res) ? blockError("research notes", res.__error) : res.notes.length ? `<div class="list">${listRows(res.notes).map(n => `<button type="button" class="li act lead" data-agent="${esc(n.agent)}"><span class="avatar ${esc(n.agent)}" aria-hidden="true">${esc((AGENTS[n.agent] || n.agent)[0])}</span><span class="t">${esc(n.title)}</span><span class="age num">${ago(Date.parse(n.created_at))}</span></button>`).join("")}</div>` : '<div class="empty">No notes yet. Agents run on their schedule once Claude is signed in.</div>'}</section>
+      <section class="panel c-4 solo-md" aria-labelledby="hl-h"><header><h2 id="hl-h">Headlines</h2><a class="card-link" href="#news" data-view="news">View all</a></header>
+        ${failed(news) ? blockError("headlines", news.__error) : news.length ? `<div class="list">${listRows(news).map(n => `<a class="li act lead" href="${esc(n.link)}" target="_blank" rel="noopener"><span class="pill">${esc(n.source)}</span><span class="t">${esc(n.title)}</span><span class="age num">${n.ts ? ago(n.ts * 1000) : ""}</span></a>`).join("")}</div>` : '<div class="empty">No headlines in the last hour.</div>'}</section>
     </div>
-    <div class="grid g-3" style="margin-top:14px">
-      <div class="panel"><div class="panel-h">Markets</div>${idx.map(q => `<div class="list-row"><span>${esc(q.name)}</span><span class="num">${q.price.toLocaleString()} <span class="${cls(q.change_pct)}">${pct(q.change_pct)}</span></span></div>`).join("")}</div>
-      <div class="panel"><div class="panel-h">Research desk <a class="amber small" href="#research">Open →</a></div>${res.notes.length ? res.notes.map(n => `<div class="list-row" style="display:block"><div><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}</div></div>`).join("") : '<div class="empty">Agents are warming up…</div>'}</div>
-      <div class="panel"><div class="panel-h">Headlines <a class="amber small" href="#news">Open →</a></div>${newsItems.map(n => `<div class="list-row" style="display:block"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="dim small">${esc(n.source)}</div></div>`).join("")}</div>
-    </div>
-    <div class="panel" style="margin-top:14px"><div class="panel-h">Top holdings</div>${holdingsTable(s.top_holdings.slice(0, 8))}</div>`;
-  const pts = hist.length > 1 ? hist.map(h => ({ x: h.taken_at.slice(0, 10), y: h.net_worth })) : [{ x: "start", y: s.net_worth }, { x: "now", y: s.net_worth }];
-  Charts.line($("#nw-chart"), pts, { height: 230, yFormat: v => "$" + (v / 1000).toFixed(0) + "k", color: "#ffb224" });
-  drawAllocation(s);
+    ${has ? `<h2 class="section-title mt">Top holdings</h2><section class="panel" aria-label="Top holdings">${holdingsTable(s.top_holdings.slice(0, 8))}
+      <div class="foot"><a class="card-link" href="#portfolio" data-view="portfolio">View all ${s.top_holdings.length} in Portfolio</a></div></section>` : ""}`;
+  if (has) {
+    allocation(s.allocation.map(a => ({ label: a.label, value: a.value })), s.assets, $("#alloc", root));
+    drawNetWorth(failed(hist) ? null : hist, s, root);
+  }
+  v.querySelectorAll("[data-agent]").forEach(b => b.addEventListener("click", () => { state.researchFilter = b.dataset.agent; go("research"); }));
 };
 
-function drawAllocation(s) {
-  const sl = s.allocation.map((a, i) => ({ value: a.value, color: Charts.PALETTE[i % 8] }));
-  Charts.donut($("#alloc"), sl, { center: usd(s.assets / 1000) + "k" });
-  $("#alloc-legend").innerHTML = s.allocation.map((a, i) => `<div><i style="background:${Charts.PALETTE[i % 8]}"></i><span>${esc(a.label)}</span><span class="num dim">${a.pct.toFixed(1)}%</span><span class="num">${usd(a.value)}</span></div>`).join("");
+function drawNetWorth(hist, s, root = document) {
+  const box = $("#nw-chart", root), slot = $("#nw-range-slot", root);
+  if (!box) return;
+  if (!hist) { box.innerHTML = blockError("net-worth history"); return; }
+  const pts = hist.map(h => ({ d: h.taken_at.slice(0, 10), v: h.net_worth }));
+  const last = pts.length ? new Date(pts.at(-1).d) : new Date();
+  const back = { "1W": 7, "1M": 30, "3M": 91, "1Y": 365 }[state.nwRange];
+  const cut = state.nwRange === "YTD" ? `${last.getFullYear()}-01-01` : back ? iso(new Date(last - back * 864e5)) : "0000";
+  let sel = pts.filter(p => p.d >= cut);
+  if (sel.length < 2) sel = pts.length >= 2 ? pts.slice(-2) : [{ d: iso(new Date()), v: s.net_worth }, { d: iso(new Date()), v: s.net_worth }];
+  slot.innerHTML = rangeSel("nw-range", ["1W", "1M", "3M", "YTD", "1Y", "All"], state.nwRange, pts.length < 2 ? `History starts ${iso(new Date())}. A snapshot is taken every 6 h.` : "Snapshots every 6 h");
+  Charts.line(box, { labels: sel.map(p => p.d), series: [{ name: "Net worth", values: sel.map(p => p.v) }], format: v => money(v, 0), tickFormat: kmoney, height: 228, endLabel: true, min: fitMin(sel.map(p => p.v)), xAt: fiveDates(sel.length) });
+  slot.querySelector("#nw-range").addEventListener("click", e => {
+    const b = e.target.closest("[data-range]"); if (!b || b.dataset.range === state.nwRange) return;
+    state.nwRange = b.dataset.range; box.classList.add("busy");
+    setTimeout(() => { drawNetWorth(hist, s, document); box.classList.remove("busy"); $(`#nw-range [data-range="${state.nwRange}"]`)?.focus(); }, reducedMotion ? 0 : 120);
+  });
+  placeFilaments(slot);
 }
 
-function holdingsTable(rows) {
-  return `<table><thead><tr><th>Symbol</th><th>Name</th><th class="r">Qty</th><th class="r">Value</th><th class="r">Day</th><th class="r">Gain</th><th class="r">Weight</th><th>Where</th></tr></thead><tbody>
-  ${rows.map(h => `<tr class="click" data-sym="${esc(h.symbol)}"><td class="sym">${esc(h.symbol)}</td><td>${esc(h.name)}</td><td class="r num">${h.quantity.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td><td class="r num">${usd(h.value)}</td>
-  <td class="r num ${cls(h.day_change_pct)}">${pct(h.day_change_pct)}</td><td class="r num ${cls(h.gain)}">${usd(h.gain)} <span class="small">${pct(h.gain_pct)}</span></td>
-  <td class="r"><div style="display:flex;gap:8px;align-items:center;justify-content:flex-end"><span class="num">${h.weight.toFixed(1)}%</span><div class="bar" style="width:60px"><i style="width:${Math.min(h.weight * 3, 100)}%"></i></div></div></td>
-  <td>${h.accounts.map(a => `<span class="tag">${esc(a)}</span>`).join("")}</td></tr>`).join("")}</tbody></table>`;
-}
-
-views.portfolio = async () => {
-  const s = await summary();
-  if (!s.accounts.length) { $("#view").innerHTML = `${vhead("Portfolio")}${emptyAccounts("your holdings")}`; return; }
+views.portfolio = async (root) => {
+  const s = await summary(), v = root;
+  if (!s.accounts.length) { v.innerHTML = `${vhead("Portfolio", { sub: "Every account, one view" })}${rule}<section class="panel">${noAccounts("your holdings")}</section>`; return; }
+  const inst = state.portfolioInst && s.institutions.some(i => i.name === state.portfolioInst) ? state.portfolioInst : "";
+  const accts = s.accounts.filter(a => !inst || a.institution === inst);
+  const positions = n => s.top_holdings.filter(h => !n || h.accounts.includes(n)).length;
+  let rows = inst ? aggregate(accts) : s.top_holdings;
+  const { key, desc } = state.holdingsSort;
+  rows = [...rows].sort((a, b) => (desc ? -1 : 1) * (a[key] - b[key]));
+  // allocation for the accounts in view, by asset class, computed from their positions and cash
+  const alloc = {};
+  accts.forEach(a => { a.holdings.forEach(h => { const k = h.asset_class; alloc[k] = (alloc[k] || 0) + h.value; }); const c = a.holdings.length || ["brokerage", "retirement"].includes(a.type) ? a.cash : a.balance > 0 ? a.balance : 0; if (c > 0) alloc.cash = (alloc.cash || 0) + c; });
+  const LABEL = { equity: "Stocks", etf: "Funds & ETFs", crypto: "Crypto", cash: "Cash", option: "Options", bond: "Bonds" };
+  const parts = Object.entries(alloc).filter(([, x]) => x > 0).sort((a, b) => b[1] - a[1]).map(([k, x]) => ({ label: LABEL[k] || k, value: x }));
+  const assets = parts.reduce((a, p) => a + p.value, 0);
   const groups = {};
-  s.accounts.forEach(a => (groups[a.institution] ||= []).push(a));
-  $("#view").innerHTML = `
-    ${vhead("Portfolio", `every account, one view`)}
-    <div class="grid g-4">${s.institutions.map(i => `<div class="panel kpi"><div class="label">${esc(i.name)}</div><div class="value num ${i.balance < 0 ? "down" : ""}" data-count="${i.balance}">${usd(i.balance)}</div></div>`).join("")}</div>
-    <div class="grid g-21" style="margin-top:14px">
-      <div class="panel"><div class="panel-h">All holdings (combined)</div>${holdingsTable(s.top_holdings)}</div>
-      <div class="panel"><div class="panel-h">Allocation</div><div id="alloc" style="display:grid;place-items:center"></div><div class="legend" id="alloc-legend" style="margin-top:12px"></div></div>
+  accts.forEach(a => (groups[a.institution] ||= []).push(a));
+  const balanceOf = n => s.institutions.find(i => i.name === n)?.balance ?? 0;
+  v.innerHTML = `
+    ${vhead("Portfolio", { sub: `${rows.length} positions · ${accts.length} accounts${inst ? ` at ${esc(inst)}` : ""}${synced() ? " · " + synced() : ""}`, sample: isSample(s),
+      actions: `<button type="button" class="btn opt" data-export>Export CSV</button><a class="btn" href="#settings" data-view="settings">Connect an account</a>` })}
+    ${tabs("pf-tabs", [{ key: "", label: "All", count: positions("") }, ...s.institutions.map(i => ({ key: i.name, label: i.name, count: positions(i.name) }))], inst, "Institutions")}
+    <div class="kpis click k${Math.min(5, s.institutions.length)}" role="group" aria-label="By institution">${s.institutions.map(i => `<button type="button" class="kpi" data-inst="${esc(i.name)}" data-fk="inst:${esc(i.name)}" aria-pressed="${i.name === inst}">
+      <div class="kpi-label inst"><span class="disc" aria-hidden="true">${esc(i.name[0])}</span><span class="lbl">${esc(i.name)}</span></div><div class="kpi-value num ${i.balance < 0 ? "down" : ""}" data-live="i:${esc(i.name)}">${money(i.balance)}</div></button>`).join("")}</div>
+    <div class="grid top mt">
+      <section class="panel c-8" aria-labelledby="hd-h"><header><h2 id="hd-h">${inst ? `Holdings at ${esc(inst)}` : "All holdings"}</h2><span class="meta num">${money(rows.reduce((a, h) => a + h.value, 0))}</span></header>${holdingsTable(rows, { sortable: true })}</section>
+      <section class="panel c-4" aria-labelledby="pa-h"><header><h2 id="pa-h">Allocation</h2><span class="meta">${inst ? esc(inst) : "All accounts"}</span></header><div id="alloc"></div></section>
     </div>
-    ${Object.entries(groups).map(([inst, accts]) => `
-      <div class="panel" style="margin-top:14px"><div class="panel-h">${esc(inst)}</div>
-      ${accts.map(a => `<div style="margin-bottom:10px"><div class="list-row"><span><b>${esc(a.name)}</b> <span class="tag">${esc(a.type)}</span><span class="tag">${esc(a.source)}</span></span><span class="num ${a.balance < 0 ? "down" : ""}">${usd(a.balance, 2)}</span></div>
-      ${a.holdings.length ? `<table><tbody>${a.holdings.map(h => `<tr class="click" data-sym="${esc(h.symbol)}"><td class="sym">${esc(h.symbol)}</td><td class="dim">${esc(h.name)}</td><td class="r num">${h.quantity}</td><td class="r num">${usd(h.value, 2)}</td><td class="r num ${cls(h.gain)}">${pct(h.gain_pct)}</td></tr>`).join("")}
-      ${a.cash ? `<tr><td class="sym" style="color:var(--dim)">CASH</td><td class="dim">Sweep / buying power</td><td></td><td class="r num">${usd(a.cash, 2)}</td><td></td></tr>` : ""}</tbody></table>` : ""}</div>`).join("")}</div>`).join("")}`;
-  drawAllocation(s);
+    <h2 class="section-title mt">Accounts</h2>
+    <div class="grid top">${Object.entries(groups).map(([name, list]) => `<section class="panel c-6" aria-label="${esc(name)}"><header><h2 class="inst"><span class="disc" aria-hidden="true">${esc(name[0])}</span>${esc(name)}</h2><span class="meta num">${money(balanceOf(name))}</span></header>
+      ${list.map(a => `<div class="acct"><div class="li"><span class="t"><b>${esc(a.name)}</b> <span class="pill">${esc(a.type)}</span> ${a.source === "demo" ? '<span class="pill">Sample</span>' : ""}</span><span class="num ${a.balance < 0 ? "down" : ""}">${money(a.balance)}</span></div>
+        ${a.holdings.length ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Symbol</th><th class="hide-md">Name</th><th class="n">Qty</th><th class="n">Value</th><th class="n">Gain</th></tr></thead><tbody>
+        ${a.holdings.map(h => `<tr class="click" tabindex="0" data-sym="${esc(h.symbol)}" aria-label="${esc(h.symbol)}, open quote"><td class="sym l1">${esc(h.symbol)}</td><td class="name l2 hide-md">${esc(h.name)}</td><td class="n num l2">${qty(h.quantity)} sh</td><td class="n num l1k">${money(h.value)}</td><td class="n num l2">${spct(h.gain_pct, 1)}</td></tr>`).join("")}
+        ${a.cash ? `<tr><td class="l1 muted">Cash</td><td class="name l2 hide-md">Sweep and buying power</td><td class="l2"></td><td class="n num l1k">${money(a.cash)}</td><td class="n l2">${dash}</td></tr>` : ""}</tbody></table></div>` : ""}</div>`).join("")}</section>`).join("")}</div>`;
+  allocation(parts, assets, $("#alloc", root));
+  const pick = n => { state.portfolioInst = n; render(); };
+  v.querySelectorAll("#pf-tabs [data-tab]").forEach(b => b.addEventListener("click", () => pick(b.dataset.tab)));
+  v.querySelectorAll("[data-inst]").forEach(b => b.addEventListener("click", () => pick(b.dataset.inst === inst ? "" : b.dataset.inst)));
+  v.querySelectorAll("[data-sort]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.sort; state.holdingsSort = { key: k, desc: state.holdingsSort.key === k ? !state.holdingsSort.desc : true }; render(); }));
+  v.querySelector("[data-export]")?.addEventListener("click", () => download(`holdings-${iso(new Date())}.csv`, [["Symbol", "Name", "Quantity", "Value", "Today %", "Gain", "Gain %", "Weight %", "Where"], ...rows.map(h => [h.symbol, h.name, h.quantity, h.value, h.day_change_pct, h.gain, h.gain_pct, h.weight, h.accounts.join("; ")])]));
+  console.assert(Math.abs(Object.values(groups).flat().reduce((a, x) => a + cents(x.balance), 0) - (inst ? cents(balanceOf(inst)) : cents(s.net_worth))) <= accts.length, "accounts in view should sum to the balance shown");
 };
 
-views.markets = async () => {
-  const [idx, wl, heat] = await Promise.all([api("/api/market/indices"), api("/api/market/watchlist"), api("/api/market/heatmap")]);
-  const heatColor = c => { const a = Math.min(Math.abs(c) / 3, 1); return c >= 0 ? `rgba(43,212,134,${0.15 + a * 0.6})` : `rgba(255,84,104,${0.15 + a * 0.6})`; };
-  $("#view").innerHTML = `
-    ${vhead("Markets", `${esc(idx[0]?.source || "")}`)}
-    <div class="grid g-4">${idx.slice(0, 8).map(q => `<div class="panel kpi click" data-sym="${esc(q.symbol)}" style="cursor:pointer"><div class="label">${esc(q.name)}</div><div class="value num" style="font-size:20px">${q.price.toLocaleString()}</div><div class="sub ${cls(q.change_pct)}">${pct(q.change_pct)}</div></div>`).join("")}</div>
-    <div class="grid g-21" style="margin-top:14px">
-      <div class="panel"><div class="panel-h">Sector heatmap <span class="dim small">large caps, day change</span></div><div class="heat">
-        ${heat.map(g => `<div class="heat-sector"><div class="name">${esc(g.sector)}</div><div class="heat-cells">${g.tickers.map(t => `<div data-sym="${esc(t.symbol)}" style="background:${heatColor(t.change_pct)}">${esc(t.symbol)}<small>${pct(t.change_pct)}</small></div>`).join("")}</div></div>`).join("")}
-      </div></div>
-      <div class="panel"><div class="panel-h">Watchlist</div><table><tbody>${wl.map(q => `<tr class="click" data-sym="${esc(q.symbol)}"><td class="sym">${esc(q.symbol)}</td><td class="r num">${q.price.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td class="r num ${cls(q.change_pct)}">${pct(q.change_pct)}</td></tr>`).join("")}</tbody></table>
-      <div class="dim small" style="margin-top:8px">Edit WATCHLIST in .env</div></div>
+// positions combined across the accounts in view
+function aggregate(accts) {
+  const by = {}, assets = state.summary.assets || 1;
+  accts.forEach(a => a.holdings.forEach(h => {
+    const r = by[h.symbol] ||= { symbol: h.symbol, name: h.name, quantity: 0, value: 0, cost_basis: 0, day_change_pct: h.day_change_pct, accounts: [] };
+    r.quantity += h.quantity; r.value += h.value; r.cost_basis += h.cost_basis; if (!r.accounts.includes(a.institution)) r.accounts.push(a.institution);
+  }));
+  return Object.values(by).map(r => ({ ...r, gain: r.value - r.cost_basis, gain_pct: r.cost_basis ? (r.value / r.cost_basis - 1) * 100 : 0, weight: r.value / assets * 100 }));
+}
+
+function download(name, rows) {
+  const csv = rows.map(r => r.map(c => `"${String(c ?? "").replace(/"/g, '""')}"`).join(",")).join("\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+views.markets = async (root) => {
+  const [idx, wl, heat] = await Promise.all([api("/api/market/indices"), opt(api("/api/market/watchlist")), opt(api("/api/market/heatmap"))]);
+  const v = root, src = idx[0]?.source || "the market feed";
+  const sample = idx.some(q => q.source === "demo");
+  let wrows = failed(wl) ? [] : [...wl];
+  wrows.sort(state.watchSort === "change" ? (a, b) => b.change_pct - a.change_pct : (a, b) => a.symbol.localeCompare(b.symbol));
+  const moved = failed(heat) ? null : heat.flatMap(g => g.tickers).sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct))[0];
+  v.innerHTML = `
+    ${vhead("Markets", { sub: `Quotes from ${esc(src === "demo" ? "the sample feed" : src)} · ${hhmm(new Date())}`, finding: moved ? `Biggest large-cap move: ${esc(moved.symbol)} <span class="num ${dir(moved.change_pct)}">${spct(moved.change_pct)}</span>` : "", sample,
+      actions: `<a class="btn" href="#screener" data-view="screener">Open screener</a>` })}
+    ${rule}
+    <div class="kpis click k4 grid4" role="group" aria-label="Indices">${idx.slice(0, 8).map(q => `<button type="button" class="kpi" data-sym="${esc(q.symbol)}" data-key="ix:${esc(q.symbol)}"><div class="kpi-label">${esc(q.name)}</div><div class="kpi-value num" data-live="ix:${esc(q.symbol)}">${price(q.price)}</div><div class="delta num ${dir(q.change_pct)}">${spct(q.change_pct)}</div></button>`).join("")}</div>
+    <div class="grid mt">
+      <section class="panel c-8" aria-labelledby="hm-h"><header><h2 id="hm-h">Sector heatmap</h2><span class="meta">Large caps, day change</span></header>
+        ${failed(heat) ? blockError("the heatmap", heat.__error) : `<div class="heat">${heat.map(g => `<div class="heat-sector"><div class="name">${esc(g.sector)}</div><div class="heat-cells">${g.tickers.map(t => {
+          const a = (0.12 + Math.min(Math.abs(t.change_pct) / 3, 1) * 0.43).toFixed(2);
+          return `<button type="button" class="tile ${t.change_pct > 0 ? "up" : t.change_pct < 0 ? "down" : ""}" style="--a:${a}" data-sym="${esc(t.symbol)}" title="${esc(t.symbol)} ${spct(t.change_pct)}">${esc(t.symbol)}<small>${spct(t.change_pct)}</small></button>`; }).join("")}</div></div>`).join("")}
+          <div class="heat-legend" aria-hidden="true"><i class="l1"></i>${MINUS}3%<i class="l2"></i>0<i class="l3"></i>+3%</div></div>`}</section>
+      <section class="panel c-4" aria-labelledby="wl-h"><header><h2 id="wl-h">Watchlist</h2></header>
+        ${tabs("wl-sort", [{ key: "change", label: "Biggest move" }, { key: "ticker", label: "Ticker" }], state.watchSort, "Sort watchlist")}
+        ${failed(wl) ? blockError("the watchlist", wl.__error) : wrows.length ? `<div class="list">${wrows.map(q => `<button type="button" class="li act three" data-sym="${esc(q.symbol)}" data-key="w:${esc(q.symbol)}"><span class="t num"><b>${esc(q.symbol)}</b></span><span class="num muted" data-live="w:${esc(q.symbol)}">${price(q.price)}</span><span class="num ${dir(q.change_pct)}">${spct(q.change_pct)}</span></button>`).join("")}</div>` : '<div class="empty">The watchlist is empty.</div>'}
+        <p class="foot">Set WATCHLIST in .env to change these tickers.</p></section>
     </div>`;
+  v.querySelectorAll("#wl-sort [data-tab]").forEach(b => b.addEventListener("click", () => { state.watchSort = b.dataset.tab; render(); }));
 };
 
-views.screener = async () => {
+const SECTORS = ["Technology", "Communication", "Consumer Cyclical", "Consumer Defensive", "Financials", "Healthcare", "Energy"];
+const PRESETS = { custom: "Custom", gainers: "Top gainers", losers: "Top losers", under50: "Under $50" };
+views.screener = async (root) => {
   const f = state.screener;
-  const qs = new URLSearchParams(Object.entries(f).filter(([, v]) => v !== "" && v != null)).toString();
-  const rows = await api(`/api/market/screener?${qs}`);
-  const sectors = ["", "Technology", "Communication", "Consumer Cyclical", "Consumer Defensive", "Financials", "Healthcare", "Energy"];
-  const head = (k, label, r) => `<th class="sortable ${r ? "r" : ""}" data-sort="${k}">${label}${f.sort === k ? (f.desc ? " ▼" : " ▲") : ""}</th>`;
-  $("#view").innerHTML = `
-    ${vhead("Screener", `${rows.length} matches`)}
-    <div class="panel"><form class="filters" id="scr">
-      <label>Sector<select class="f" name="sector" style="width:170px">${sectors.map(s => `<option ${f.sector === s ? "selected" : ""} value="${s}">${s || "Any"}</option>`).join("")}</select></label>
-      <label>Min chg %<input class="f" name="min_change" type="number" step="0.1" value="${f.min_change ?? ""}"></label>
-      <label>Max chg %<input class="f" name="max_change" type="number" step="0.1" value="${f.max_change ?? ""}"></label>
-      <label>Min price<input class="f" name="min_price" type="number" value="${f.min_price ?? ""}"></label>
-      <label>Max price<input class="f" name="max_price" type="number" value="${f.max_price ?? ""}"></label>
-      <button class="btn">Screen</button>
-      <span class="dim small" style="margin-left:8px">Presets:</span>
-      <button type="button" class="chip" data-preset="gainers">Top gainers</button>
-      <button type="button" class="chip" data-preset="losers">Top losers</button>
-      <button type="button" class="chip" data-preset="under50">Under $50</button>
+  const params = Object.fromEntries(["sort", "desc", "sector", "min_change", "max_change", "min_price", "max_price"].map(k => [k, f[k]]).filter(([, x]) => x !== "" && x != null));
+  const rows = await api(`/api/market/screener?${new URLSearchParams(params)}`);
+  const v = root;
+  const head = (k, label, n) => `<th class="sort ${n ? "n" : ""}" ${f.sort === k ? `aria-sort="${f.desc ? "descending" : "ascending"}"` : ""}><button type="button" data-sort="${k}" data-fk="scr:sort:${k}"><span class="lbl">${label}</span>${f.sort === k ? '<span class="arrow" aria-hidden="true">▾</span>' : ""}</button></th>`;
+  const field = (name, label, type = "number", step = "") => `<label class="fld"><span>${label}</span><input class="f" name="${name}" type="${type}" ${step} value="${esc(f[name] ?? "")}" inputmode="decimal"></label>`;
+  v.innerHTML = `
+    ${vhead("Screener", { sub: `${rows.length} ${rows.length === 1 ? "match" : "matches"} · large caps${f.sector ? ` in ${esc(f.sector)}` : ""}`, sample: rows.some(r => r.source === "demo") })}
+    ${tabs("scr-presets", Object.entries(PRESETS).map(([key, label]) => ({ key, label })), f.preset, "Presets")}
+    <form class="filters" id="scr">
+      <label class="fld wide"><span>Sector</span><select class="f" name="sector"><option value="">Any sector</option>${SECTORS.map(x => `<option ${f.sector === x ? "selected" : ""}>${x}</option>`).join("")}</select></label>
+      ${field("min_change", "Min change %", "number", 'step="0.1"')}${field("max_change", "Max change %", "number", 'step="0.1"')}
+      ${field("min_price", "Min price $")}${field("max_price", "Max price $")}
+      <button class="btn primary" type="submit">Screen</button><button class="btn text" type="button" data-clear>Clear</button>
     </form>
-    <table><thead><tr>${head("symbol", "Ticker")}<th>Sector</th>${head("price", "Price", 1)}${head("change", "Chg", 1)}${head("change_pct", "Chg %", 1)}${head("volume", "Volume", 1)}</tr></thead>
-    <tbody>${rows.map(r => `<tr class="click" data-sym="${esc(r.symbol)}"><td class="sym">${esc(r.symbol)}</td><td class="dim">${esc(r.sector)}</td><td class="r num">${r.price.toFixed(2)}</td><td class="r num ${cls(r.change)}">${r.change.toFixed(2)}</td><td class="r num ${cls(r.change_pct)}">${pct(r.change_pct)}</td><td class="r num">${r.volume.toLocaleString()}</td></tr>`).join("")}</tbody></table></div>`;
-  $("#scr").addEventListener("submit", e => { e.preventDefault(); const fd = new FormData(e.target); for (const [k, v] of fd) f[k] = v; render(); });
-  document.querySelectorAll("[data-preset]").forEach(b => b.addEventListener("click", () => {
-    Object.assign(f, { sector: "", min_change: "", max_change: "", min_price: "", max_price: "" });
-    if (b.dataset.preset === "gainers") Object.assign(f, { sort: "change_pct", desc: true, min_change: 0 });
-    if (b.dataset.preset === "losers") Object.assign(f, { sort: "change_pct", desc: false, max_change: 0 });
-    if (b.dataset.preset === "under50") Object.assign(f, { sort: "price", desc: false, max_price: 50 });
-    render();
+    <section class="panel" aria-label="Results">${rows.length ? `<div class="table-wrap"><table class="rt"><thead><tr>${head("symbol", "Ticker")}<th class="hide-md">Sector</th>${head("price", "Price", 1)}${head("change", "Change", 1)}${head("change_pct", "Change %", 1)}${head("volume", "Volume", 1)}</tr></thead>
+      <tbody>${rows.map(r => `<tr class="click" tabindex="0" data-sym="${esc(r.symbol)}" data-key="s:${esc(r.symbol)}" aria-label="${esc(r.symbol)}, open quote"><td class="sym l1">${esc(r.symbol)}<span class="sub md-only">${esc(r.sector)}</span></td><td class="meta l2 hide-md">${esc(r.sector)}</td><td class="n num l2">${price(r.price)}</td><td class="n num l2">${smoney(r.change).replace("$", "")}</td><td class="n num l1k ${dir(r.change_pct)}">${spct(r.change_pct)}</td><td class="n num l2">${compact(r.volume)}</td></tr>`).join("")}</tbody></table></div>`
+      : '<div class="empty">No large caps match. Widen the change or price range.</div>'}</section>`;
+  const apply = (patch, preset = "custom") => { Object.assign(f, patch, { preset }); render(); };
+  $("#scr", root).addEventListener("submit", e => { e.preventDefault(); const fd = new FormData(e.target); const patch = {}; for (const [k, x] of fd) patch[k] = x; apply(patch); });
+  v.querySelector("[data-clear]").addEventListener("click", () => apply({ sector: "", min_change: "", max_change: "", min_price: "", max_price: "", sort: "change_pct", desc: true }));
+  v.querySelectorAll("#scr-presets [data-tab]").forEach(b => b.addEventListener("click", () => {
+    const base = { sector: "", min_change: "", max_change: "", min_price: "", max_price: "" };
+    const p = b.dataset.tab;
+    if (p === "custom") return apply({}, "custom");
+    if (p === "gainers") apply({ ...base, sort: "change_pct", desc: true, min_change: 0 }, p);
+    if (p === "losers") apply({ ...base, sort: "change_pct", desc: false, max_change: 0 }, p);
+    if (p === "under50") apply({ ...base, sort: "price", desc: false, max_price: 50 }, p);
   }));
-  document.querySelectorAll("th[data-sort]").forEach(th => th.addEventListener("click", () => {
-    f.desc = f.sort === th.dataset.sort ? !f.desc : true; f.sort = th.dataset.sort; render();
-  }));
+  v.querySelectorAll("[data-sort]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.sort; f.desc = f.sort === k ? !f.desc : true; f.sort = k; render(); }));
 };
 
-views.news = async () => {
-  const items = await api("/api/news?limit=120");
+views.news = async (root) => {
+  const items = await api("/api/news?limit=120"), v = root;
   const sources = [...new Set(items.map(i => i.source))];
-  const pick = state.newsSource || "";
-  $("#view").innerHTML = `
-    ${vhead("Newswire", `${items.length} headlines · refreshes every 10 min`)}
-    <div class="chips">${["", ...sources].map(s => `<button class="chip ${pick === s ? "on" : ""}" data-src="${esc(s)}">${esc(s || "All")}</button>`).join("")}</div>
-    <div class="panel">${items.filter(i => !pick || i.source === pick).map(n => `<div class="news-item"><span class="num dim">${n.ts ? ago(n.ts * 1000) : ""}</span><span class="src">${esc(n.source)}</span><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a></div>`).join("")}</div>`;
-  document.querySelectorAll("[data-src]").forEach(b => b.addEventListener("click", () => { state.newsSource = b.dataset.src; render(); }));
+  const pick = sources.includes(state.newsSource) ? state.newsSource : "";
+  const shown = items.filter(i => !pick || i.source === pick);
+  const counts = sources.map(s => ({ label: s, value: items.filter(i => i.source === s).length })).sort((a, b) => b.value - a.value);
+  console.assert(counts.reduce((a, c) => a + c.value, 0) === items.length, "source counts should sum to the headlines");
+  v.innerHTML = `
+    ${vhead("Newswire", { sub: `${items.length} headlines · refreshes every 10 min`, sample: false })}
+    ${tabs("news-tabs", [{ key: "", label: "All", count: items.length }, ...sources.map(s => ({ key: s, label: s, count: items.filter(i => i.source === s).length }))], pick, "Sources")}
+    <div class="grid top">
+      <section class="panel c-8" aria-label="Headlines">${shown.length ? `<div class="list">${shown.map(n => `<a class="news-row" data-key="n:${esc(n.link || n.title)}" href="${esc(n.link)}" target="_blank" rel="noopener"><span class="num muted">${n.ts ? ago(n.ts * 1000) : dash}</span><span class="pill">${esc(n.source)}</span><span class="t">${esc(n.title)}</span></a>`).join("")}</div>`
+        : `<div class="empty">No headlines from ${esc(pick || "any source")} right now.</div>`}</section>
+      <section class="panel c-4" aria-labelledby="bysrc-h"><header><h2 id="bysrc-h">By source</h2><span class="meta">Headlines in view</span></header><div id="by-source"></div></section>
+    </div>`;
+  if (counts.length) Charts.barList($("#by-source", root), counts, { thin: true, colour: "var(--accent)" });
+  else $("#by-source", root).innerHTML = '<div class="empty">No sources have reported yet.</div>';
+  v.querySelectorAll("#news-tabs [data-tab]").forEach(b => b.addEventListener("click", () => { state.newsSource = b.dataset.tab; render(); }));
 };
 
-views.research = async () => {
-  const res = await api(`/api/research?limit=100${state.researchFilter ? "&agent=" + state.researchFilter : ""}`);
+const agentPill = a => {
+  if (a.status === "needs setup") return '<span class="pill warn">Needs sign-in</span>';
+  if (a.status === "running") return '<span class="pill warn">Running, about 2 min</span>';
+  if (a.status === "error") return `<span class="pill neg">Failed${a.last_run ? " " + hhmm(new Date(a.last_run)) : ""}</span>`;
+  if (a.status === "ok" && a.last_run) return `<span class="pill pos">Ran ${ago(Date.parse(a.last_run))} ago</span>`;
+  return `<span class="pill">${a.status === "never run" || !a.status ? "Not run yet" : esc(a.status)}</span>`;
+};
+views.research = async (root) => {
+  const res = await api("/api/research?limit=100"), v = root;
   const setup = res.agents.some(a => a.status === "needs setup");
-  $("#view").innerHTML = `
-    ${vhead("Research Desk", setup ? "Off until it's signed in to Claude" : "Agents run on a schedule, around the clock while the app is open")}
-    ${setup ? `<div class="panel setup"><h2>Turn on the research agents</h2>
-      <p class="dim">The agents use Claude to research the web. Sign in once in Git Bash, then restart the app:</p>
-      <div class="code">ant auth login</div>
-      <p class="dim small">Or put <span class="num">ANTHROPIC_API_KEY=…</span> in the hub's <span class="num">.env</span> file.</p></div>` : ""}
-    <div class="grid g-3">${res.agents.map(a => `<div class="panel agent-card">
-      <div class="panel-h" style="margin:0"><span style="color:${AGENT_COLORS[a.key]}">● ${esc(a.label)}</span><button class="ghost small" data-run="${a.key}" ${setup ? 'disabled title="Sign in to Claude first"' : ""}>Run now</button></div>
-      <div class="dim">${esc(a.description)}</div>
-      <div class="status"><span class="${a.status === "ok" ? "up" : a.status === "error" ? "down" : "dim"}">${esc(a.status)}</span> <span class="dim">· ${every(a.interval_min)}${a.last_run ? " · last " + ago(Date.parse(a.last_run)) + " ago" : ""}</span></div>
-      ${setup ? "" : `<div class="dim small">${esc(a.message)}</div>`}</div>`).join("")}</div>
-    <div class="chips" style="margin-top:16px">${[["", "All"], ...res.agents.map(a => [a.key, a.label])].map(([k, l]) => `<button class="chip ${state.researchFilter === k ? "on" : ""}" data-filter="${k}">${esc(l)}</button>`).join("")}</div>
-    <div class="panel">${res.notes.length ? res.notes.map(n => `<div class="note">
-      <h3><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}<button class="pin ${n.pinned ? "on" : ""}" data-pin="${n.id}" data-on="${n.pinned}" title="Pin">★</button></h3>
-      <div class="meta">${new Date(n.created_at).toLocaleString()} ${n.tags.map(t => `<span class="tag">${esc(t)}</span>`).join("")}</div>
-      <div class="body">${esc(n.body)}</div></div>`).join("") : '<div class="empty">No notes yet. Hit "Run now" on an agent, or wait for its next scheduled run.</div>'}</div>
-    <div class="dim small" style="margin-top:10px">Research only, not financial advice. Agents never place trades.</div>`;
-  document.querySelectorAll("[data-run]").forEach(b => b.addEventListener("click", async () => {
-    b.textContent = "Running…"; b.disabled = true;
-    await api(`/api/research/${b.dataset.run}/run`, { method: "POST" });
+  const f = ["", "pinned", ...res.agents.map(a => a.key)].includes(state.researchFilter) ? state.researchFilter : "";
+  const notes = res.notes.filter(n => !f || (f === "pinned" ? n.pinned : n.agent === f)).sort((a, b) => (b.pinned - a.pinned) || Date.parse(b.created_at) - Date.parse(a.created_at));
+  const pinned = res.notes.filter(n => n.pinned);
+  const label = k => AGENTS[k] || res.agents.find(a => a.key === k)?.label || k;
+  v.innerHTML = `
+    ${vhead("Research desk", { sub: setup ? "Off until Claude is signed in" : `${res.notes.length} notes · agents run on a schedule while the app is open` })}
+    ${rule}
+    ${setup ? `<section class="panel" aria-labelledby="setup-h"><header><h2 id="setup-h">Turn on the research agents</h2></header><div class="stack">
+      <p class="muted">The agents use Claude to research the web. Sign in once in Git Bash, then restart the app:</p><div class="code">ant auth login</div>
+      <p class="muted">Or put <span class="num">ANTHROPIC_API_KEY</span> in the hub's .env file.</p></div></section>` : ""}
+    <section class="kpis agents ${setup ? "mt" : ""}" aria-label="Agents">${res.agents.map(a => `<div class="agent" data-agent="${esc(a.key)}">
+      <h3><span class="avatar ${esc(a.key)}" aria-hidden="true">${esc(label(a.key)[0])}</span>${esc(label(a.key))}</h3><p>${esc(a.description)}</p>
+      <div class="line">${agentPill(a)}<span>${every(a.interval_min)}</span></div>${!setup && a.message ? `<div class="line">${esc(a.message)}</div>` : ""}
+      <button type="button" class="btn" data-run="${esc(a.key)}" data-fk="run:${esc(a.key)}" ${setup ? 'disabled title="Sign in to Claude first"' : ""}>Run now</button></div>`).join("")}</section>
+    <div class="mt">${tabs("res-tabs", [{ key: "", label: "All", count: res.notes.length }, ...res.agents.map(a => ({ key: a.key, label: label(a.key), count: res.notes.filter(n => n.agent === a.key).length })), { key: "pinned", label: "Pinned", count: pinned.length }], f, "Filter notes")}</div>
+    <div class="grid top">
+      <section class="panel c-8" aria-label="Notes">${notes.length ? notes.map(n => `<article class="note" data-key="note:${n.id}">
+        <h3><span class="avatar ${esc(n.agent)}" aria-hidden="true">${esc(label(n.agent)[0])}</span><span class="t">${esc(n.title)}</span>
+          <button type="button" class="icon-btn" data-pin="${n.id}" data-on="${n.pinned}" data-fk="pin:${n.id}" aria-pressed="${!!n.pinned}" aria-label="${n.pinned ? "Unpin note" : "Pin note"}"><span aria-hidden="true">${n.pinned ? "★" : "☆"}</span></button></h3>
+        <div class="meta"><span>${esc(label(n.agent))}</span><span class="num">${esc(n.created_at.slice(0, 16).replace("T", " "))}</span>${n.tags.map(t => `<span class="pill">${esc(t)}</span>`).join("")}</div>
+        <div class="body">${esc(n.body)}</div></article>`).join("")
+        : `<div class="empty">${f === "pinned" ? "No notes pinned. Pin a note to keep it at the top." : "No notes yet. Run an agent or wait for its next scheduled run."}</div>`}
+        <p class="disclaimer">Research only, not financial advice. Agents never place trades.</p></section>
+      <section class="panel c-4" aria-labelledby="pin-h"><header><h2 id="pin-h">Pinned</h2><span class="meta num">${pinned.length}</span></header>
+        ${pinned.length ? `<div class="list">${pinned.slice(0, 5).map(n => `<div class="li"><span class="t">${esc(n.title)}</span><span class="num muted">${esc(n.created_at.slice(5, 10))}</span></div>`).join("")}</div>` : '<div class="empty">No notes pinned. Pin a note to keep it at the top.</div>'}</section>
+    </div>`;
+  v.querySelectorAll("#res-tabs [data-tab]").forEach(b => b.addEventListener("click", () => { state.researchFilter = b.dataset.tab; render(); }));
+  v.querySelectorAll("[data-run]").forEach(b => b.addEventListener("click", async () => {
+    b.disabled = true; b.textContent = "Running";
+    const pill = b.closest(".agent").querySelector(".pill"); pill.className = "pill warn"; pill.textContent = "Running, about 2 min";
+    try { await api(`/api/research/${b.dataset.run}/run`, { method: "POST" }); } catch (e) { pill.className = "pill neg"; pill.textContent = "Couldn't start"; b.disabled = false; b.textContent = "Run now"; return; }
     setTimeout(render, 4000);
   }));
-  document.querySelectorAll("[data-filter]").forEach(b => b.addEventListener("click", () => { state.researchFilter = b.dataset.filter; render(); }));
-  document.querySelectorAll("[data-pin]").forEach(b => b.addEventListener("click", async () => { await api(`/api/research/notes/${b.dataset.pin}/pin?pinned=${b.dataset.on !== "true"}`, { method: "POST" }); render(); }));
-};
-
-views.cashflow = async () => {
-  const s = await summary();
-  if (!s.accounts.length) { $("#view").innerHTML = `${vhead("Cash Flow")}${emptyAccounts("your income and spending")}`; return; }
-  const cats = s.cashflow.categories;
-  const byDay = {};
-  s.transactions.forEach(t => { if (t.amount < 0) byDay[t.date] = (byDay[t.date] || 0) - t.amount; });
-  const days = Object.keys(byDay).sort().slice(-30);
-  $("#view").innerHTML = `
-    ${vhead("Cash Flow", `last 30 days`)}
-    <div class="grid g-3">
-      <div class="panel kpi"><div class="label">Money in</div><div class="value num up">${usd(s.cashflow.in)}</div></div>
-      <div class="panel kpi"><div class="label">Money out</div><div class="value num down">${usd(-s.cashflow.out)}</div></div>
-      <div class="panel kpi"><div class="label">Net</div><div class="value num ${cls(s.cashflow.net)}">${usd(s.cashflow.net)}</div><div class="sub dim">savings rate ${s.cashflow.in ? ((s.cashflow.net / s.cashflow.in) * 100).toFixed(0) : 0}%</div></div>
-    </div>
-    <div class="grid g-21" style="margin-top:14px">
-      <div class="panel"><div class="panel-h">Daily spend</div><div id="spend"></div></div>
-      <div class="panel"><div class="panel-h">By category</div>${cats.map(c => `<div class="list-row"><span>${esc(c.name)}</span><span class="num">${usd(c.amount, 2)}</span></div><div class="bar" style="margin:-4px 0 6px"><i style="width:${(c.amount / cats[0].amount) * 100}%"></i></div>`).join("")}</div>
-    </div>
-    <div class="panel" style="margin-top:14px"><div class="panel-h">Transactions</div><table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Account</th><th class="r">Amount</th></tr></thead><tbody>
-      ${s.transactions.map(t => `<tr><td class="num dim">${esc(t.date)}</td><td>${esc(t.description)}</td><td><span class="tag">${esc(t.category)}</span></td><td class="dim small">${esc(t.account_id)}</td><td class="r num ${cls(t.amount)}">${usd(t.amount, 2)}</td></tr>`).join("")}</tbody></table></div>`;
-  Charts.bars($("#spend"), days.map(d => ({ label: d.slice(8), value: byDay[d] })), { height: 200 });
-};
-
-views.settings = async () => {
-  const c = await api("/api/connect");
-  const card = (key, mono, name, desc, st, detail) => `
-    <div class="panel conn-card">
-      <div class="conn-head"><span class="mono">${mono}</span><div><b>${name}</b><div class="dim small">${desc}</div></div>
-        <span class="conn-state ${st === "connected" ? "on" : ""}">${st === "connected" ? "● Connected" : st === "idle" ? "Not connected" : "● In progress"}</span></div>
-      ${detail ? `<div class="conn-detail">${detail}</div>` : ""}
-      <div class="conn-actions"><button class="btn" data-open="${key}">${st === "connected" ? "Manage" : "Connect"}</button>
-      ${st !== "idle" ? `<button class="ghost" data-disconnect="${key}">Disconnect</button>` : ""}</div>
-    </div>`;
-  $("#view").innerHTML = `
-    ${vhead("Connect accounts")}
-    <p class="dim" style="margin:-6px 0 16px">Link your accounts to bring in your real balances, holdings and spending. Credentials are saved in your ${esc(c.vault)} on this computer and are only ever sent to the institution itself. Every connection is read-only: nothing here can place trades or move money.</p>
-    <div class="grid g-2">
-      ${card("robinhood", "R", "Robinhood", "Stocks, ETFs, crypto and cash", c.robinhood.state, c.robinhood.account ? `Signed in as <span class="num">${esc(c.robinhood.account)}</span>` : "")}
-      ${card("schwab", "S", "Charles Schwab", "Brokerage, IRA and 401(k) positions", c.schwab.state, c.schwab.state === "connected" ? "Schwab requires a fresh login every 7 days. Use Manage to renew." : "")}
-      ${card("plaid", "B", "Banks & credit cards", "Chase, Ally, Amex and 12,000+ others through Plaid", c.plaid.state === "keys" ? "keys" : c.plaid.state, c.plaid.banks.length ? c.plaid.banks.map(b => `<span class="tag">${esc(b.institution)}</span>`).join("") : c.plaid.state === "keys" ? "Keys saved. Link your first bank." : "")}
-      ${card("csv", "↥", "Upload a statement (CSV)", "No sign-up needed: export transactions from any bank", c.csv.state, c.csv.files.map(f => `<span class="tag">${esc(f.institution)} · ${esc(f.account)}</span>`).join(""))}
-    </div>`;
-  document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => openConnect(b.dataset.open)));
-  document.querySelectorAll("[data-disconnect]").forEach(b => b.addEventListener("click", async () => {
-    b.textContent = "Disconnecting…"; await del(`/api/connect/${b.dataset.disconnect}`).catch(() => {}); accountsChanged(); render();
+  v.querySelectorAll("[data-pin]").forEach(b => b.addEventListener("click", async () => {
+    b.setAttribute("aria-pressed", String(b.dataset.on !== "true"));
+    await api(`/api/research/notes/${b.dataset.pin}/pin?pinned=${b.dataset.on !== "true"}`, { method: "POST" }).catch(() => {});
+    render();
   }));
 };
 
-function accountsChanged() {
-  state.summary = null;
-  feedWorld(false).then(updateModeLabel);
-}
+views.cashflow = async (root) => {
+  const s = await summary(), v = root;
+  if (!s.accounts.length) { v.innerHTML = `${vhead("Cash flow", { sub: "Last 30 days" })}${rule}<section class="panel">${noAccounts("your income and spending")}</section>`; return; }
+  const cf = s.cashflow, cats = cf.categories, out = -cf.out;
+  const today = new Date(), first = new Date(today - 29 * 864e5);
+  const days = Array.from({ length: 30 }, (_, i) => iso(new Date(first.getTime() + i * 864e5)));
+  const byDay = Object.fromEntries(days.map(d => [d, 0])), topTx = {};
+  s.transactions.forEach(t => { if (t.amount < 0 && t.date in byDay) { byDay[t.date] += -t.amount; if (!topTx[t.date] || -t.amount > -topTx[t.date].amount) topTx[t.date] = t; } });
+  const vals = days.map(d => +byDay[d].toFixed(2)), maxI = vals.indexOf(Math.max(...vals));
+  const acctName = Object.fromEntries(s.accounts.map(a => [a.id, `${a.institution} ${a.name}`]));
+  const used = [...new Set(s.transactions.map(t => t.account_id))].map(id => acctName[id] || id);
+  const cat = cats.some(c => c.name === state.cashCat) ? state.cashCat : "";
+  const tx = s.transactions.filter(t => !cat || t.category === cat);
+  const total = tx.reduce((a, t) => a + cents(t.amount), 0) / 100;
+  const rate = cf.in ? Math.round((cf.net / cf.in) * 100) : 0;
+  const top = cats[0];
+  v.innerHTML = `
+    ${vhead("Cash flow", { sub: `${days[0]} to ${days.at(-1)} · ${used.map(esc).join(", ") || "No spending accounts"}`, sample: isSample(s),
+      finding: top && out > 0 ? `${esc(top.name)} was ${Math.round((top.amount / out) * 100)}% of spending` : "",
+      actions: `<button type="button" class="btn" data-export>Export CSV</button>` })}
+    ${rule}
+    <div class="kpis k4" aria-label="Last 30 days">
+      <div class="kpi"><div class="kpi-label">Money in</div><div class="kpi-value num">${money(cf.in)}</div></div>
+      <div class="kpi"><div class="kpi-label">Money out</div><div class="kpi-value num">${money(out)}</div></div>
+      <div class="kpi"><div class="kpi-label">Net</div><div class="kpi-value answer num ${cf.net < 0 ? "down" : ""}">${smoney(cf.net)}</div></div>
+      <div class="kpi"><div class="kpi-label">Savings rate</div><div class="kpi-value num">${cf.in ? rate + "%" : dash}</div><div class="delta"><span class="muted">Net as a share of money in</span></div></div>
+    </div>
+    <div class="grid mt">
+      <section class="panel c-8" aria-labelledby="ds-h"><header><h2 id="ds-h">Daily spend</h2><span class="meta">Money out per day</span></header><div class="chart" id="spend"></div></section>
+      <section class="panel c-4" aria-labelledby="bc-h"><header><h2 id="bc-h">By category</h2>${cat ? '<button type="button" class="btn text" data-cat="">Show all</button>' : ""}</header>
+        ${cats.length ? `<div class="list">${cats.map((c, i) => `<button type="button" class="li act" data-cat="${esc(c.name)}" data-fk="cat:${esc(c.name)}" aria-pressed="${c.name === cat}"><span class="t"><span class="lbl">${esc(c.name)}</span><span class="bar2 ${i ? "" : "lead"}" style="width:${(c.amount / cats[0].amount * 100).toFixed(1)}%"></span></span><span class="r num"><span class="muted">${out ? Math.round(c.amount / out * 100) : 0}%</span>${money(c.amount)}</span></button>`).join("")}</div>`
+          : '<div class="empty">No spending in the last 30 days.</div>'}</section>
+    </div>
+    <h2 class="section-title mt">Transactions${cat ? ` · ${esc(cat)}` : ""}</h2>
+    <section class="panel" aria-label="Transactions">${tx.length ? `<div class="table-wrap"><table class="rt"><thead><tr><th>Date</th><th>Description</th><th class="hide-md">Category</th><th class="hide-md">Account</th><th class="n">Amount</th></tr></thead><tbody>
+      ${tx.map(t => `<tr data-key="t:${esc(t.date + t.description + t.amount)}"><td class="num meta l2">${esc(t.date)}</td><td class="l1">${esc(t.description)}<span class="sub md-only">${esc(t.category)} · ${esc(acctName[t.account_id] || t.account_id)}</span></td><td class="l2 hide-md"><span class="pill">${esc(t.category)}</span></td><td class="meta l2 hide-md">${esc(acctName[t.account_id] || t.account_id)}</td><td class="n num l1k ${t.amount > 0 ? "up" : ""}">${smoney(t.amount)}</td></tr>`).join("")}
+      <tr class="total"><td class="l1" colspan="4">Total, ${tx.length} transactions</td><td class="n num l1k">${smoney(total)}</td></tr></tbody></table></div>`
+      : `<div class="empty">No ${esc(cat)} transactions in the last 30 days.</div>`}</section>`;
+  const ann = maxI >= 0 && vals[maxI] > 0 && topTx[days[maxI]] ? [{ at: maxI, label: `${topTx[days[maxI]].description} ${money(-topTx[days[maxI]].amount)}`, short: topTx[days[maxI]].description }] : [];
+  Charts.bars($("#spend", root), { labels: days.map(d => d.slice(5)), values: vals, format: v => money(v, 0), tickFormat: kmoney, height: Math.max(200, cats.length * 44 - 24), highlight: maxI, xAt: days.map((_, i) => i).filter(i => i % 7 === 0), annotations: ann });
+  v.querySelectorAll("[data-cat]").forEach(b => b.addEventListener("click", () => { state.cashCat = b.dataset.cat === cat ? "" : b.dataset.cat; render(); }));
+  v.querySelector("[data-export]").addEventListener("click", () => download(`transactions-${iso(new Date())}.csv`, [["Date", "Description", "Category", "Account", "Amount"], ...tx.map(t => [t.date, t.description, t.category, acctName[t.account_id] || t.account_id, t.amount])]));
+  console.assert(Math.abs(vals.reduce((a, x) => a + cents(x), 0) - cents(s.transactions.filter(t => t.amount < 0 && t.date >= days[0]).reduce((a, t) => a - t.amount, 0))) <= 30, "daily spend should sum to money out in the window");
+};
 
-function updateModeLabel() {
-  const n = state.summary ? state.summary.accounts.length : 0;
-  $("#mode").innerHTML = n ? `${n} account${n > 1 ? "s" : ""} connected` : 'No accounts yet · <a id="mode-link" href="#settings">Connect</a>';
-}
+views.settings = async (root) => {
+  const c = await api("/api/connect"), v = root;
+  const linked = ["robinhood", "schwab", "plaid", "csv"].filter(k => c[k].state === "connected").length;
+  const status = st => st === "connected" ? '<span class="pill pos">Connected</span>' : st === "idle" ? '<span class="pill">Not connected</span>' : st === "keys" ? '<span class="pill warn">Keys saved</span>' : '<span class="pill warn">In progress</span>';
+  const card = (key, mono, name, desc, st, detail) => `
+    <section class="panel conn c-6" aria-labelledby="c-${key}">
+      <div class="conn-head"><span class="disc" aria-hidden="true">${mono}</span><div><h2 id="c-${key}">${name}</h2><p>${desc}</p></div>${status(st)}</div>
+      ${detail ? `<div class="conn-detail">${detail}</div>` : ""}
+      <div class="conn-actions">${st === "idle" ? `<button type="button" class="btn primary" data-open="${key}" data-fk="open:${key}">Connect</button>`
+        : `<button type="button" class="btn" data-open="${key}" data-fk="open:${key}">Manage</button><button type="button" class="btn text danger" data-disconnect="${key}">Disconnect</button>`}</div>
+    </section>`;
+  v.innerHTML = `
+    ${vhead("Connect accounts", { sub: `Read-only. Credentials stay in your ${esc(c.vault)} on this computer and only go to the institution itself.`,
+      finding: linked ? `${linked} of 4 connections linked` : "No accounts linked yet. Start with your broker." })}
+    ${rule}
+    <div class="grid">
+      ${card("robinhood", "R", "Robinhood", "Stocks, ETFs, crypto and cash", c.robinhood.state, c.robinhood.account ? `Signed in as <span class="num">${esc(c.robinhood.account)}</span>` : "")}
+      ${card("schwab", "S", "Charles Schwab", "Brokerage, IRA and 401(k) positions", c.schwab.state, c.schwab.state === "connected" ? "Schwab asks for a fresh login every 7 days. Use Manage to renew." : "")}
+      ${card("plaid", "B", "Banks and credit cards", "Chase, Ally, Amex and others through Plaid", c.plaid.state === "keys" ? "keys" : c.plaid.state, c.plaid.banks.length ? c.plaid.banks.map(b => `<span class="pill">${esc(b.institution)}</span>`).join("") : c.plaid.state === "keys" ? "Keys saved. Link your first bank." : "")}
+      ${card("csv", "C", "Upload a statement", "A CSV export from any bank, no sign-up needed", c.csv.state, c.csv.files.map(f => `<span class="pill">${esc(f.institution)} · ${esc(f.account)}</span>`).join(""))}
+    </div>
+    <p class="disclaimer">Every connection is read-only: nothing here can place trades or move money.</p>`;
+  v.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => openConnect(b.dataset.open, b)));
+  v.querySelectorAll("[data-disconnect]").forEach(b => b.addEventListener("click", async () => {
+    b.disabled = true; b.textContent = "Disconnecting"; await del(`/api/connect/${b.dataset.disconnect}`).catch(() => {}); accountsChanged(); render();
+  }));
+};
+
+function accountsChanged() { state.summary = null; feedWorld(false); }
 
 const field = (name, label, type = "text", extra = "") => `<label class="fld"><span>${label}</span><input class="f" name="${name}" type="${type}" ${extra} autocomplete="off" spellcheck="false"></label>`;
-const msg = (text, kind = "") => `<div class="conn-msg ${kind}">${text}</div>`;
+const msg = (text, kind = "") => `<div class="conn-msg ${kind}" role="status">${text}</div>`;
+const busy = text => msg(`<span class="busy-dot" aria-hidden="true"></span>${text}`);
+const drawer = (title, html, trigger) => openDrawer(`<h2>${title}</h2>`, html, trigger);
 
-function drawer(title, html) {
-  $("#drawer").classList.remove("hidden");
-  $("#drawer-title").innerHTML = `<b style="font-size:15px">${title}</b>`;
-  $("#drawer-body").innerHTML = html;
-}
-
-async function openConnect(key) {
+async function openConnect(key, trigger) {
   const c = await api("/api/connect");
-  ({ robinhood: connectRobinhood, schwab: connectSchwab, plaid: connectPlaid, csv: connectCsv })[key](c);
+  ({ robinhood: connectRobinhood, schwab: connectSchwab, plaid: connectPlaid, csv: connectCsv })[key](c, trigger);
 }
 
-function connectRobinhood(c) {
+function connectRobinhood(c, trigger) {
   const st = c.robinhood;
   drawer("Connect Robinhood", `
     <ol class="steps"><li class="on">Sign in</li><li>Verify</li><li>Done</li></ol>
@@ -380,74 +699,74 @@ function connectRobinhood(c) {
     <form id="rh-form" class="stack">
       ${field("username", "Robinhood email", "email", "required")}
       ${field("password", "Password", "password", "required")}
-      ${field("mfa_code", "Authenticator code (only if you use an authenticator app)", "text", 'inputmode="numeric" maxlength="8"')}
-      <button class="btn">Sign in to Robinhood</button>
+      ${field("mfa_code", "Authenticator code, only if you use an authenticator app", "text", 'inputmode="numeric" maxlength="8"')}
+      <div><button class="btn primary">Sign in to Robinhood</button></div>
     </form>
     <div id="rh-status"></div>
-    <p class="dim small">Robinhood has no official API for personal apps, so this uses the open-source robin_stocks library to read your positions and balances. Your login is kept in your ${esc(c.vault)} and used only to talk to Robinhood.</p>`);
+    <p class="disclaimer">Robinhood has no official API for personal apps, so this uses the open-source robin_stocks library to read your positions and balances. Your login is kept in your ${esc(c.vault)} and used only to talk to Robinhood.</p>`, trigger);
   const poll = async () => {
     const s = await api("/api/connect/robinhood");
     const box = $("#rh-status"); if (!box) return;
-    const steps = document.querySelectorAll(".steps li");
-    if (s.state === "working") { box.innerHTML = msg(`<span class="spin"></span>${esc(s.message)}`); setTimeout(poll, 1500); }
+    const steps = $$(".steps li");
+    if (s.state === "working") { box.innerHTML = busy(esc(s.message)); setTimeout(poll, 1500); }
     else if (s.state === "need_code") {
       steps[1].classList.add("on");
       $("#rh-form").classList.add("hidden");
-      box.innerHTML = `${msg(esc(s.prompt))}<form id="rh-code" class="stack">${field("code", "Verification code", "text", 'inputmode="numeric" required autofocus')}<button class="btn">Verify</button></form>`;
+      box.innerHTML = `${msg(esc(s.prompt))}<form id="rh-code" class="stack mt">${field("code", "Verification code", "text", 'inputmode="numeric" required autofocus')}<div><button class="btn primary">Verify</button></div></form>`;
       $("#rh-code").addEventListener("submit", async e => { e.preventDefault(); await post("/api/connect/robinhood/code", { code: e.target.code.value }); poll(); });
     } else if (s.state === "connected") {
       steps.forEach(l => l.classList.add("on"));
       $("#rh-form").classList.add("hidden");
-      box.innerHTML = msg(`Robinhood is connected (${esc(s.account)}). Your holdings are flowing into the hub now.`, "ok");
+      box.innerHTML = msg(`Robinhood is connected (${esc(s.account)}). Your holdings are coming into the hub now.`, "ok");
       accountsChanged(); if (state.view === "settings") render();
     } else if (s.state === "error") { $("#rh-form").classList.remove("hidden"); box.innerHTML = msg(esc(s.message), "err"); }
   };
   $("#rh-form").addEventListener("submit", async e => {
     e.preventDefault(); const f = e.target;
-    $("#rh-status").innerHTML = msg('<span class="spin"></span>Starting…');
+    $("#rh-status").innerHTML = busy("Starting");
     await post("/api/connect/robinhood", { username: f.username.value, password: f.password.value, mfa_code: f.mfa_code.value });
     f.password.value = ""; poll();
   });
 }
 
-function connectSchwab(c) {
+function connectSchwab(c, trigger) {
   const st = c.schwab;
   drawer("Connect Charles Schwab", `
     <ol class="steps"><li class="on">Developer app</li><li>Log in</li><li>Paste link</li></ol>
     ${st.state === "connected" ? msg("Connected. Run these steps again any time to renew the weekly login.", "ok") : ""}
     <div class="step-box"><b>1. Create your free Schwab app (one time, about 5 minutes)</b>
-      <p class="dim">Schwab only lets personal tools in through its official developer program.</p>
-      <ul class="dim"><li>Sign up at <a class="amber" href="https://developer.schwab.com" target="_blank" rel="noopener">developer.schwab.com</a> with your normal Schwab login</li>
-      <li>Create an app for <b>Accounts and Trading Production</b></li>
-      <li>Set the callback URL to <span class="num amber">${esc(st.callback)}</span></li>
-      <li>Wait until the app's status reads <b>Ready For Use</b> (Schwab can take a few days to approve it)</li></ul></div>
+      <p>Schwab only lets personal tools in through its official developer program.</p>
+      <ul><li>Sign up at <a class="link" href="https://developer.schwab.com" target="_blank" rel="noopener">developer.schwab.com</a> with your normal Schwab login</li>
+      <li>Create an app for Accounts and Trading Production</li>
+      <li>Set the callback URL to <span class="num">${esc(st.callback)}</span></li>
+      <li>Wait until the app's status reads Ready For Use (Schwab can take a few days to approve it)</li></ul></div>
     <form id="sw-begin" class="stack step-box"><b>2. Enter your app's keys and log in</b>
       ${field("app_key", st.has_keys ? "App key (saved, leave blank to keep)" : "App key", "text", st.has_keys ? "" : "required")}
       ${field("app_secret", st.has_keys ? "Secret (saved, leave blank to keep)" : "Secret", "password", st.has_keys ? "" : "required")}
       ${field("callback", "Callback URL", "text", `value="${esc(st.callback)}"`)}
-      <button class="btn">Open Schwab login</button></form>
+      <div><button class="btn primary">Open Schwab login</button></div></form>
     <form id="sw-finish" class="stack step-box hidden"><b>3. Paste the address you landed on</b>
-      <p class="dim">After you approve access, Schwab sends your browser to <span class="num">${esc(st.callback)}</span>. That page shows an error, which is expected. Copy the full address from the address bar and paste it here.</p>
-      ${field("received_url", "Address from your browser", "text", 'required placeholder="https://127.0.0.1:8182/?code=…"')}
-      <button class="btn">Finish connecting</button></form>
-    <div id="sw-status"></div>`);
+      <p>After you approve access, Schwab sends your browser to <span class="num">${esc(st.callback)}</span>. That page shows an error, which is expected. Copy the full address from the address bar and paste it here.</p>
+      ${field("received_url", "Address from your browser", "text", 'required placeholder="https://127.0.0.1:8182/?code=..."')}
+      <div><button class="btn primary">Finish connecting</button></div></form>
+    <div id="sw-status"></div>`, trigger);
   $("#sw-begin").addEventListener("submit", async e => {
     e.preventDefault(); const f = e.target;
     try {
       const r = await post("/api/connect/schwab/begin", { app_key: f.app_key.value, app_secret: f.app_secret.value, callback: f.callback.value });
       window.open(r.authorization_url, "_blank", "noopener");
-      document.querySelectorAll(".steps li")[1].classList.add("on");
+      $$(".steps li")[1].classList.add("on");
       $("#sw-finish").classList.remove("hidden");
-      $("#sw-status").innerHTML = msg(`A Schwab login tab opened. If it didn't, <a class="amber" target="_blank" rel="noopener" href="${esc(r.authorization_url)}">open it here</a>.`);
+      $("#sw-status").innerHTML = msg(`A Schwab login tab opened. If it didn't, <a class="link" target="_blank" rel="noopener" href="${esc(r.authorization_url)}">open it here</a>.`);
     } catch (err) { $("#sw-status").innerHTML = msg(esc(err.message), "err"); }
   });
   $("#sw-finish").addEventListener("submit", async e => {
     e.preventDefault();
-    $("#sw-status").innerHTML = msg('<span class="spin"></span>Finishing…');
+    $("#sw-status").innerHTML = busy("Finishing");
     try {
       await post("/api/connect/schwab/finish", { received_url: e.target.received_url.value });
-      document.querySelectorAll(".steps li").forEach(l => l.classList.add("on"));
-      $("#sw-status").innerHTML = msg("Schwab is connected. Your positions are flowing into the hub now.", "ok");
+      $$(".steps li").forEach(l => l.classList.add("on"));
+      $("#sw-status").innerHTML = msg("Schwab is connected. Your positions are coming into the hub now.", "ok");
       accountsChanged(); if (state.view === "settings") render();
     } catch (err) { $("#sw-status").innerHTML = msg(esc(err.message), "err"); }
   });
@@ -461,39 +780,39 @@ function loadPlaidScript() {
   });
 }
 
-function connectPlaid(c) {
+function connectPlaid(c, trigger) {
   const st = c.plaid, keys = st.state !== "idle";
-  drawer("Connect banks & credit cards", `
+  drawer("Connect banks and credit cards", `
     <ol class="steps"><li class="on">Plaid keys</li><li class="${keys ? "on" : ""}">Link banks</li></ol>
     <form id="pl-keys" class="stack step-box ${keys ? "hidden" : ""}"><b>1. Get free Plaid keys (one time)</b>
-      <p class="dim">Plaid is the service most finance apps use to read bank accounts. Sign up at <a class="amber" href="https://dashboard.plaid.com/signup" target="_blank" rel="noopener">dashboard.plaid.com</a>, then copy the client ID and secret from Developers → Keys. Use <b>Sandbox</b> to try it with test banks, and request <b>Production</b> access (free for a handful of personal accounts) for your real ones.</p>
+      <p>Plaid is the service most finance apps use to read bank accounts. Sign up at <a class="link" href="https://dashboard.plaid.com/signup" target="_blank" rel="noopener">dashboard.plaid.com</a>, then copy the client ID and secret from Developers, Keys. Use Sandbox to try it with test banks, and request Production access for your real ones.</p>
       ${field("client_id", "Client ID", "text", "required")}
       ${field("secret", "Secret", "password", "required")}
-      <label class="fld"><span>Environment</span><select class="f" name="env" style="width:100%"><option value="sandbox">Sandbox (test banks)</option><option value="production">Production (real banks)</option></select></label>
-      <button class="btn">Save keys</button></form>
-    <div class="step-box ${keys ? "" : "hidden"}" id="pl-link"><b>2. Link your banks</b> <span class="tag">${esc(st.env)}</span>
-      <p class="dim">Each bank opens in Plaid's secure window. Your bank password goes to Plaid and your bank, never to this app.</p>
-      <div id="pl-banks">${st.banks.map(b => `<div class="list-row"><span>${esc(b.institution)}</span><button class="ghost small" data-rm="${esc(b.item_id)}">Remove</button></div>`).join("") || '<div class="dim">No banks linked yet.</div>'}</div>
-      <div style="display:flex;gap:8px;margin-top:12px"><button class="btn" id="pl-open">+ Link a bank</button><button class="ghost" id="pl-rekey">Change keys</button></div>
-      ${st.env === "sandbox" ? '<p class="dim small">Sandbox test login: user_good / pass_good</p>' : ""}</div>
-    <div id="pl-status"></div>`);
+      <label class="fld"><span>Environment</span><select class="f" name="env"><option value="sandbox">Sandbox (test banks)</option><option value="production">Production (real banks)</option></select></label>
+      <div><button class="btn primary">Save keys</button></div></form>
+    <div class="step-box ${keys ? "" : "hidden"}" id="pl-link"><b>2. Link your banks <span class="pill">${esc(st.env)}</span></b>
+      <p>Each bank opens in Plaid's secure window. Your bank password goes to Plaid and your bank, never to this app.</p>
+      <div class="list" id="pl-banks">${st.banks.map(b => `<div class="li"><span>${esc(b.institution)}</span><button type="button" class="btn text danger" data-rm="${esc(b.item_id)}">Remove</button></div>`).join("") || '<div class="empty">No banks linked yet.</div>'}</div>
+      <div class="conn-actions"><button type="button" class="btn primary" id="pl-open">Link a bank</button><button type="button" class="btn text" id="pl-rekey">Change keys</button></div>
+      ${st.env === "sandbox" ? '<p class="disclaimer">Sandbox test login: user_good / pass_good</p>' : ""}</div>
+    <div id="pl-status"></div>`, trigger);
   $("#pl-keys").addEventListener("submit", async e => {
     e.preventDefault(); const f = e.target;
-    $("#pl-status").innerHTML = msg('<span class="spin"></span>Checking keys with Plaid…');
+    $("#pl-status").innerHTML = busy("Checking keys with Plaid");
     try { await post("/api/connect/plaid/keys", { client_id: f.client_id.value, secret: f.secret.value, env: f.env.value }); openConnect("plaid"); render(); }
     catch (err) { $("#pl-status").innerHTML = msg(esc(err.message), "err"); }
   });
   $("#pl-rekey")?.addEventListener("click", () => { $("#pl-keys").classList.remove("hidden"); });
-  document.querySelectorAll("[data-rm]").forEach(b => b.addEventListener("click", async () => { await del(`/api/connect/plaid/bank/${encodeURIComponent(b.dataset.rm)}`); accountsChanged(); openConnect("plaid"); render(); }));
+  $$("[data-rm]").forEach(b => b.addEventListener("click", async () => { await del(`/api/connect/plaid/bank/${encodeURIComponent(b.dataset.rm)}`); accountsChanged(); openConnect("plaid"); render(); }));
   $("#pl-open")?.addEventListener("click", async () => {
-    $("#pl-status").innerHTML = msg('<span class="spin"></span>Opening Plaid…');
+    $("#pl-status").innerHTML = busy("Opening Plaid");
     try {
       await loadPlaidScript();
       const { link_token } = await post("/api/connect/plaid/link-token");
       const handler = window.Plaid.create({
         token: link_token,
         onSuccess: async (public_token, meta) => {
-          $("#pl-status").innerHTML = msg('<span class="spin"></span>Saving…');
+          $("#pl-status").innerHTML = busy("Saving");
           await post("/api/connect/plaid/exchange", { public_token, institution: meta?.institution?.name || "Bank" });
           accountsChanged(); openConnect("plaid"); render();
         },
@@ -504,70 +823,76 @@ function connectPlaid(c) {
   });
 }
 
-function connectCsv(c) {
+function connectCsv(c, trigger) {
   drawer("Upload a bank statement", `
     <form id="csv-form" class="stack step-box"><b>Add a CSV export</b>
-      <p class="dim">In your bank's website, download transactions as CSV. Columns are detected automatically (date, description, amount or debit/credit, optional balance). Upload a newer file any time to refresh it.</p>
+      <p>In your bank's website, download transactions as CSV. Columns are detected automatically (date, description, amount or debit and credit, optional balance). Upload a newer file any time to refresh it.</p>
       ${field("institution", "Bank", "text", 'required placeholder="Chase"')}
       ${field("account", "Account name", "text", 'required placeholder="Checking"')}
-      <label class="fld"><span>Type</span><select class="f" name="kind" style="width:100%">${["checking", "savings", "credit", "brokerage", "retirement", "loan"].map(k => `<option>${k}</option>`).join("")}</select></label>
-      <label class="fld"><span>CSV file</span><input class="f" name="file" type="file" accept=".csv,text/csv" required style="width:100%"></label>
-      <button class="btn">Upload</button></form>
+      <label class="fld"><span>Type</span><select class="f" name="kind">${["checking", "savings", "credit", "brokerage", "retirement", "loan"].map(k => `<option>${k}</option>`).join("")}</select></label>
+      <label class="fld"><span>CSV file</span><input class="f" name="file" type="file" accept=".csv,text/csv" required></label>
+      <div><button class="btn primary">Upload</button></div></form>
     <div id="csv-status"></div>
-    <div class="step-box"><b>Uploaded</b>${c.csv.files.map(f => `<div class="list-row"><span>${esc(f.institution)} · ${esc(f.account)}</span><button class="ghost small" data-rmcsv="${esc(f.name)}">Remove</button></div>`).join("") || '<div class="dim">Nothing yet.</div>'}</div>`);
+    <div class="step-box"><b>Uploaded</b><div class="list">${c.csv.files.map(f => `<div class="li"><span>${esc(f.institution)} · ${esc(f.account)}</span><button type="button" class="btn text danger" data-rmcsv="${esc(f.name)}">Remove</button></div>`).join("") || '<div class="empty">Nothing uploaded yet.</div>'}</div></div>`, trigger);
   $("#csv-form").addEventListener("submit", async e => {
     e.preventDefault();
     try { await api("/api/connect/csv", { method: "POST", body: new FormData(e.target) }); accountsChanged(); openConnect("csv"); render(); }
     catch (err) { $("#csv-status").innerHTML = msg(esc(err.message), "err"); }
   });
-  document.querySelectorAll("[data-rmcsv]").forEach(b => b.addEventListener("click", async () => { await del(`/api/connect/csv/${encodeURIComponent(b.dataset.rmcsv)}`); accountsChanged(); openConnect("csv"); render(); }));
+  $$("[data-rmcsv]").forEach(b => b.addEventListener("click", async () => { await del(`/api/connect/csv/${encodeURIComponent(b.dataset.rmcsv)}`); accountsChanged(); openConnect("csv"); render(); }));
 }
 
 // ---------- updates from the project's GitHub branch ----------
 async function checkUpdate() {
   const u = await api("/api/update").catch(() => null), btn = $("#update-btn");
   if (!u || !u.supported || !u.behind) { btn.classList.add("hidden"); return; }
-  btn.textContent = `Update ready (${u.behind} new change${u.behind > 1 ? "s" : ""})`;
+  btn.querySelector(".lbl").textContent = `Update ready (${u.behind} new change${u.behind > 1 ? "s" : ""})`;
   btn.title = u.changes.join("\n");
   btn.classList.remove("hidden");
 }
 $("#update-btn").addEventListener("click", async () => {
-  const btn = $("#update-btn");
-  btn.disabled = true; btn.textContent = "Updating…";
+  const btn = $("#update-btn"), lbl = btn.querySelector(".lbl");
+  if (btn.dataset.mode === "restart") { if (window.pywebview?.api?.restart_app) { lbl.textContent = "Restarting"; window.pywebview.api.restart_app(); } else lbl.textContent = "Close and reopen Fermin Terminal to finish"; return; }
+  btn.disabled = true; lbl.textContent = "Updating, restarts in a moment";
   try {
     await post("/api/update");
-    if (window.pywebview?.api?.restart_app) { btn.textContent = "Restarting…"; window.pywebview.api.restart_app(); }
-    else { btn.textContent = "Updated. Restart the hub to finish"; }
-  } catch (err) { btn.disabled = false; btn.textContent = "Update failed. Try again"; btn.title = err.message; }
+    if (window.pywebview?.api?.restart_app) { lbl.textContent = "Restarting"; window.pywebview.api.restart_app(); }
+    else { lbl.textContent = "Updated. Restart the hub to finish"; }
+  } catch (err) { btn.disabled = false; lbl.textContent = "Update failed. Try again"; btn.title = err.message; }
 });
 
 // which code is running, so it's easy to confirm an update took
 async function showVersion() {
-  const v = await api("/api/version").catch(() => null), el = $("#version");
+  const v = await api("/api/version").catch(() => null);
   if (!v) return;
-  el.innerHTML = v.stale ? `Version ${esc(v.running)} · <a href="#" id="restart-link" class="amber">restart to finish update</a>` : `Version ${esc(v.running)}`;
-  $("#restart-link")?.addEventListener("click", e => { e.preventDefault(); if (window.pywebview?.api?.restart_app) window.pywebview.api.restart_app(); else el.textContent = "Close and reopen Fermin Terminal to finish the update."; });
+  const tip = $("#refresh .tip");
+  tip.innerHTML = `Refresh <kbd>${esc(v.running)}</kbd>`;
+  if (v.stale) { const btn = $("#update-btn"); btn.dataset.mode = "restart"; btn.disabled = false; btn.querySelector(".lbl").textContent = "Restart to finish update"; btn.classList.remove("hidden"); }
 }
 
 // ---------- the living world ----------
 const STREAM_HEX = Object.fromEntries(World.STREAMS.map(s => [s.key, `rgb(${s.color.join(",")})`]));
+const BRANCH_VIEW = { portfolio: "portfolio", markets: "markets", news: "news", research: "research", hustle: "research", cash: "cashflow" };
 const seen = new Set();
-let inflow = [];
+let inflow = [], branchCounts = {}, lastCheck = null;
 
 async function feedWorld(firstLoad) {
   // each source is optional: a slow market feed shouldn't keep the tree from showing the rest
-  const opt = (p, empty) => p.catch(() => empty);
-  const [s, newsItems, res, idx, wl] = await Promise.all([opt(summary(true), null), opt(api("/api/news?limit=40"), []), opt(api("/api/research?limit=60"), { notes: [] }),
-    opt(api("/api/market/indices"), []), opt(api("/api/market/watchlist"), [])]);
-  if (!s) return;
+  const o = (p, empty) => p.catch(() => empty);
+  const [s, newsItems, res, idx, wl] = await Promise.all([o(summary(true), null), o(api("/api/news?limit=40"), []), o(api("/api/research?limit=60"), { notes: [] }),
+    o(api("/api/market/indices"), []), o(api("/api/market/watchlist"), [])]);
+  lastCheck = new Date();
+  if (!s) { drawInflow(); return; }
   const data = {
-    portfolio: s.top_holdings.map(h => ({ id: "h:" + h.symbol, title: `${h.symbol} · ${usd(h.value)}`, sub: `${pct(h.day_change_pct)} today · ${pct(h.gain_pct)} all-time`, change: h.day_change_pct, weight: h.weight, action: { quote: h.symbol } })),
-    markets: [...idx, ...wl].map(q => ({ id: "m:" + q.symbol, title: `${q.name || q.symbol}  ${q.price.toLocaleString()}`, sub: pct(q.change_pct), change: q.change_pct, action: { quote: q.symbol } })),
+    portfolio: s.top_holdings.map(h => ({ id: "h:" + h.symbol, title: `${h.symbol}  ${money(h.value)}`, sub: `${spct(h.day_change_pct)} today · ${spct(h.gain_pct, 1)} on cost`, change: h.day_change_pct, weight: h.weight, action: { quote: h.symbol } })),
+    markets: [...idx, ...wl].map(q => ({ id: "m:" + q.symbol, title: `${q.name || q.symbol}  ${price(q.price)}`, sub: `${spct(q.change_pct)} today`, change: q.change_pct, action: { quote: q.symbol } })),
     news: newsItems.map(n => ({ id: "n:" + (n.link || n.title), title: n.title, sub: n.source, action: { link: n.link } })),
-    research: res.notes.filter(n => n.agent !== "hustle").map(n => ({ id: "r:" + n.id, title: n.title, sub: n.agent === "brief" ? "Market briefing" : "Investing desk", action: { view: "research", agent: n.agent } })),
-    hustle: res.notes.filter(n => n.agent === "hustle").map(n => ({ id: "r:" + n.id, title: n.title, sub: "Side-income scout", action: { view: "research", agent: "hustle" } })),
-    cash: s.cashflow.categories.map(c => ({ id: "c:" + c.name, title: c.name, sub: `${usd(c.amount)} spent, 30 days`, action: { view: "cashflow" } })),
+    research: res.notes.filter(n => n.agent !== "hustle").map(n => ({ id: "r:" + n.id, title: n.title, sub: AGENTS[n.agent] || "Research", action: { view: "research", agent: n.agent } })),
+    hustle: res.notes.filter(n => n.agent === "hustle").map(n => ({ id: "r:" + n.id, title: n.title, sub: "Side hustle", action: { view: "research", agent: "hustle" } })),
+    cash: s.cashflow.categories.map(c => ({ id: "c:" + c.name, title: c.name, sub: `${money(c.amount)} spent, 30 days`, action: { view: "cashflow" } })),
   };
+  branchCounts = { portfolio: [s.top_holdings.length, "holdings"], markets: [idx.length + wl.length, "tickers"], news: [newsItems.length, "headlines"],
+    research: [data.research.length, "notes"], hustle: [data.hustle.length, "notes"], cash: [s.transactions.length, "transactions"] };
   World.setData(data);
   // price histories for the ribbons that orbit the tree
   const syms = [...new Set(["SPY", ...s.top_holdings.slice(0, 6).map(h => h.symbol)])].slice(0, 7);
@@ -577,15 +902,16 @@ async function feedWorld(firstLoad) {
     const change = h ? h.day_change_pct : q ? q.change_pct : (closes.at(-1) / closes.at(-2) - 1) * 100;
     return closes.length > 5 ? { symbol: sym, points: closes, change } : null;
   }).catch(() => null))).then(r => World.setData({ ribbons: r.filter(Boolean) }));
+  // a comet only for an item that really arrived since the last check
   let delay = 0;
   for (const [stream, list] of Object.entries(data)) for (const it of list) {
     if (seen.has(it.id)) continue;
     seen.add(it.id);
     if (!firstLoad) { setTimeout(() => World.pulseFrom(stream, it, { size: 3.4, speed: 2.6 }), delay); delay += 350; }
   }
-  if (firstLoad) // opening flourish: each stream sends its freshest items down the tree
-    Object.entries(data).forEach(([stream, list]) => list.slice(0, 3).forEach((it, i) => setTimeout(() => World.pulseFrom(stream, it, { size: 3 }), 300 + i * 900 + Math.random() * 600)));
-  updateWorthHud();
+  if (firstLoad) // on opening, each stream sends its freshest real items down the tree
+    Object.entries(data).forEach(([stream, list]) => list.slice(0, 2).forEach((it, i) => setTimeout(() => World.pulseFrom(stream, it, { size: 3 }), 400 + i * 1100 + Math.random() * 600)));
+  if (state.view === "nexus") { updateWorthHud(s); drawBranchKey(); drawInflow(); }
 }
 
 function pickItem(it) {
@@ -598,118 +924,151 @@ function pickItem(it) {
 function arrive(p) {
   if (!p.item) return;
   const stream = p.stream || p.item.stream;
-  inflow.unshift({ ...p.item, stream });
-  inflow = inflow.slice(0, 7);
-  const box = document.getElementById("inflow");
+  inflow.unshift({ ...p.item, stream, at: new Date() });
+  inflow = inflow.slice(0, 8);
+  drawInflow(true);
+}
+
+function drawInflow(fresh, root = document) {
+  const box = $("#inflow", root);
   if (!box) return;
-  box.innerHTML = inflow.map((it, i) => `<div class="inflow-item" data-i="${i}" style="${i ? "animation:none" : ""}"><i style="background:${STREAM_HEX[it.stream]};box-shadow:0 0 8px ${STREAM_HEX[it.stream]}"></i>
-    <div><div class="k" style="color:${STREAM_HEX[it.stream]}">${esc(World.STREAMS.find(s => s.key === it.stream)?.label || "")}</div><div class="t">${esc(it.title)}</div></div></div>`).join("");
-  box.querySelectorAll(".inflow-item").forEach(el => el.addEventListener("click", () => pickItem(inflow[+el.dataset.i])));
+  const label = k => World.STREAMS.find(s => s.key === k)?.label || "";
+  $("#inflow-meta", root).textContent = inflow.length ? `${inflow.length} new` : "";
+  const prev = fresh ? new Map($$(".li", box).map(el => [el.dataset.key, el.getBoundingClientRect().top])) : null;
+  box.innerHTML = inflow.length ? inflow.map((it, i) => `<button type="button" class="li act" data-i="${i}" data-key="${esc(it.id)}"><span class="num muted">${hhmm(it.at)}</span><span class="k">${esc(label(it.stream))}</span><span class="t">${esc(it.title)}</span></button>`).join("")
+    : `<div class="empty">Nothing new${lastCheck ? ` since ${hhmm(lastCheck)}` : ""}. The desk checks every 90 seconds.</div>`;
+  box.querySelectorAll("[data-i]").forEach(el => el.addEventListener("click", () => pickItem(inflow[+el.dataset.i])));
+  if (prev && !reducedMotion) flipFrom(prev, box);
 }
 
-function updateWorthHud() {
-  const s = state.summary, el = document.getElementById("hud-worth");
-  if (!s || !el) return;
-  el.innerHTML = (s.accounts.length ? `<div class="label">Net worth</div><div class="value" data-count="${s.net_worth}">${usd(s.net_worth)}</div>
-    <div class="sub ${cls(s.day_change)}">${s.day_change >= 0 ? "▲" : "▼"} ${usd(Math.abs(s.day_change))} (${pct(s.day_change_pct)}) today</div>`
-    : `<div class="label">Net worth</div><div class="value dim-value">Not connected yet</div>
-    <a class="btn" href="#settings" style="margin-top:12px;display:inline-block">Connect an account</a>`) + `
-    <div class="hud-legend">${World.STREAMS.map(st => `<span data-stream="${st.key}" role="link" tabindex="0"><i style="background:${STREAM_HEX[st.key]};box-shadow:0 0 6px ${STREAM_HEX[st.key]}"></i>${st.label}</span>`).join("")}</div>`;
-  const target = { portfolio: "portfolio", markets: "markets", news: "news", research: "research", hustle: "research", cash: "cashflow" };
-  el.querySelectorAll("[data-stream]").forEach(sp => sp.addEventListener("click", () => { if (sp.dataset.stream === "hustle") state.researchFilter = "hustle"; go(target[sp.dataset.stream]); }));
-  el.querySelectorAll("[data-stream]").forEach(sp => sp.addEventListener("keydown", e => { if (e.key === "Enter") sp.click(); }));
-  countUp(el);
-}
-
-views.nexus = async () => {
-  await summary().catch(() => null);
-  $("#view").innerHTML = `<div class="nexus-hud">
-    <div class="hud hud-worth" id="hud-worth"></div>
-    <div class="hud hud-inflow"><div class="label">Just arrived</div><div id="inflow"></div></div>
-    <div class="hud-hint hud">Drag or use the arrow keys to walk around the tree, scroll to move closer. Click a light to open it.</div></div>`;
-  updateWorthHud();
-  if (inflow.length) { const keep = inflow; inflow = []; keep.reverse().forEach(it => arrive({ item: it })); }
-};
-
-const TITLES = { nexus: "Nexus", overview: "Overview", portfolio: "Portfolio", markets: "Markets", screener: "Screener", news: "Newswire", research: "Research Desk", cashflow: "Cash Flow", settings: "Connect accounts" };
-const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-let renderSeq = 0, building = 0;
-const LIVE = document.getElementById("view"); // the on-screen view; offscreen stages borrow its id while they build
-
-// Views draw into an offscreen node, so a slow screen never leaves the last one showing.
-// A screen change fades the old one out while the camera moves, then the new one rises in.
-async function render(transition) {
-  const real = LIVE, seq = ++renderSeq, view = state.view, t0 = performance.now();
-  const animate = transition && !reducedMotion, wasEmpty = !real.childElementCount;
-  if (animate) real.classList.add("leaving");
-  // views write to #view; while they build, that id points at an offscreen stage laid out at
-  // the same size (so charts measure correctly), placed first so its ids win over the old screen's
-  const stage = document.createElement("main");
-  stage.className = "stage"; stage.style.width = real.clientWidth + "px"; stage.style.height = real.clientHeight + "px";
-  real.id = "view-live"; stage.id = "view"; real.parentNode.prepend(stage); building++; // newest stage first
-  const loading = setTimeout(() => {
-    if (seq !== renderSeq || view === "nexus" || !(transition || wasEmpty)) return; // quiet refreshes keep the screen
-    real.classList.remove("leaving");
-    real.innerHTML = `${vhead(TITLES[view])}<div class="panel loading"><span class="spin"></span>Loading ${esc(TITLES[view].toLowerCase())}…</div>`;
-  }, 280);
-  let failed = null;
-  try { await views[view](); } catch (e) { console.error(e); failed = e; }
-  clearTimeout(loading);
-  stage.remove(); if (!--building) real.id = "view";
-  if (seq !== renderSeq) return; // the person already moved on
-  if (animate) await new Promise(r => setTimeout(r, Math.max(0, 180 - (performance.now() - t0))));
-  real.classList.remove("leaving");
-  if (failed) real.innerHTML = `${vhead(TITLES[view])}<div class="panel error-state"><h2>Couldn't load ${esc(TITLES[view])}</h2>
-      <p class="dim">${esc(failed.message)}. Check your internet connection, then try again.</p><button class="btn" id="retry">Retry</button></div>`;
-  else real.replaceChildren(...stage.childNodes);
-  real.classList.toggle("quiet", !(transition || failed || wasEmpty));
-  wire(real);
-  real.querySelector("#retry")?.addEventListener("click", () => render(true));
-  if (transition || failed || wasEmpty) { reveal(real); real.scrollTop = 0; } else countUp(real);
-}
-
-function wire(v) {
-  v.querySelectorAll("[data-sym]").forEach(r => r.addEventListener("click", () => openQuote(r.dataset.sym)));
-  v.querySelectorAll("[data-go]").forEach(a => a.addEventListener("click", () => go(a.dataset.go)));
-}
-
-// staggered entrance: panels rise and sharpen one after another, numbers count up
-function reveal(v) {
-  v.classList.remove("reveal"); void v.offsetWidth; v.classList.add("reveal");
-  let i = 0;
-  v.querySelectorAll(":scope > *, :scope > .grid > *").forEach(el => { if (!el.classList.contains("grid")) el.style.setProperty("--i", i++); });
-  countUp(v);
-}
-
-function countUp(root) {
-  root.querySelectorAll("[data-count]").forEach(el => {
-    const to = +el.dataset.count, txt = el.textContent;
-    if (reducedMotion || !isFinite(to) || el._counted) return;
-    el._counted = true;
-    const t0 = performance.now(), dur = 1100;
-    const step = now => {
-      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 4);
-      el.textContent = k < 1 ? usd(to * e) : txt;
-      if (k < 1) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
+function drawBranchKey(root = document) {
+  const box = $("#branch-key", root);
+  if (!box) return;
+  box.innerHTML = World.STREAMS.map(st => { const c = branchCounts[st.key]; return `<button type="button" class="li act" data-stream="${st.key}"><i class="dotc" style="--c:${STREAM_HEX[st.key]}" aria-hidden="true"></i><span class="t">${esc(st.label)}</span><span class="num muted">${c ? `${c[0]} ${c[1]}` : dash}</span></button>`; }).join("");
+  box.querySelectorAll("[data-stream]").forEach(b => {
+    b.addEventListener("pointerenter", () => World.highlight(b.dataset.stream)); b.addEventListener("focus", () => World.highlight(b.dataset.stream));
+    b.addEventListener("pointerleave", () => World.highlight(null)); b.addEventListener("blur", () => World.highlight(null));
+    b.addEventListener("click", () => { if (b.dataset.stream === "hustle") state.researchFilter = "hustle"; go(BRANCH_VIEW[b.dataset.stream]); });
   });
 }
 
+function updateWorthHud(s = state.summary, root = document) {
+  const el = $("#hud-worth", root);
+  if (!el) return;
+  if (!s || !s.accounts.length) {
+    el.innerHTML = `<h1 class="vh-h">Nexus</h1><div class="kpi-label">Net worth</div><p class="finding">No accounts linked yet</p>
+      <div class="acts"><a class="btn primary" href="#settings" data-view="settings">Connect an account</a></div>`;
+    return;
+  }
+  const lead = s.top_holdings[0];
+  const prevText = el.querySelector("[data-live='nexus-nw']")?.textContent;
+  el.innerHTML = `<h1 class="vh-h">Nexus</h1><div class="kpi-label">Net worth</div><div class="answer num" data-live="nexus-nw">${money(s.net_worth)}</div>
+    <div class="move ${dir(s.day_change)}">${smoney(s.day_change)} (${spct(s.day_change_pct)}) today</div>
+    ${lead ? `<p class="finding">${esc(lead.symbol)} is ${nf(1).format(lead.value / s.net_worth * 100)}% of net worth, <span class="num">${spct(lead.gain_pct, 0)}</span> on cost</p>` : ""}
+    <p class="sub">${s.accounts.length} accounts · ${s.institutions.length} institutions${synced() ? " · " + synced() : ""}${isSample(s) ? " · sample data" : ""}</p>
+    <div class="acts"><a class="btn" href="#overview" data-view="overview">Open overview</a></div>`;
+  const nw = el.querySelector("[data-live='nexus-nw']");
+  if (prevText && prevText !== nw.textContent && !reducedMotion) nw.classList.add(s.day_change >= 0 ? "tick-up" : "tick-down");
+}
+
+// ---------- rendering: build offscreen, swap in, keep identity, focus and the selection mark ----------
+let renderSeq = 0;
+const LIVE = document.getElementById("view");
+
+const numOf = t => parseFloat(String(t).replace(MINUS, "-").replace(/[^0-9.\-]/g, "")) || 0;
+function snapshot(root) {
+  const rects = new Map(), live = new Map();
+  $$("[data-key]", root).forEach(el => rects.set(el.dataset.key, el.getBoundingClientRect().top));
+  $$("[data-live]", root).forEach(el => live.set(el.dataset.live, el.textContent));
+  return { rects, live, fk: document.activeElement?.dataset?.fk || null, scroll: root.scrollTop };
+}
+// rows that stay slide to their new place; rows that arrive fade in
+function flipFrom(prev, root) {
+  $$("[data-key]", root).forEach(el => {
+    const was = prev.get(el.dataset.key);
+    if (was == null) { el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: "cubic-bezier(.16,1,.3,1)" }); return; }
+    const dy = was - el.getBoundingClientRect().top;
+    if (Math.abs(dy) > 1) el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 180, easing: "cubic-bezier(.16,1,.3,1)" });
+  });
+}
+function skeleton(view) {
+  const rows = n => `<div class="list">${Array.from({ length: n }, () => '<div class="li"><span class="sk w"></span><span class="sk"></span></div>').join("")}</div>`;
+  return `${vhead(TITLES[view], { sub: '<span class="sk"></span>' })}${rule}
+    <div class="kpis k4">${Array.from({ length: 4 }, () => '<div class="kpi"><div class="kpi-label"><span class="sk"></span></div><div class="kpi-value"><span class="sk v"></span></div></div>').join("")}</div>
+    <div class="grid mt"><section class="panel c-8"><header><h2><span class="sk"></span></h2></header>${rows(5)}</section><section class="panel c-4"><header><h2><span class="sk"></span></h2></header>${rows(5)}</section></div>`;
+}
+
+async function render(transition) {
+  const real = LIVE, seq = ++renderSeq, view = state.view;
+  const wasEmpty = !real.childElementCount, quiet = !transition && !wasEmpty;
+  const before = quiet ? snapshot(real) : null;
+  if (transition && !reducedMotion) real.classList.add("leaving");
+  // each render builds offscreen in its own stage of the same size; a newer render discards older stages
+  $$("main.stage").forEach(x => x.remove());
+  const stage = document.createElement("main");
+  stage.className = "stage canvas"; stage.style.width = real.clientWidth + "px"; stage.style.height = real.clientHeight + "px";
+  stage.setAttribute("aria-hidden", "true"); real.parentNode.prepend(stage);
+  const loading = setTimeout(() => {
+    if (seq !== renderSeq || view === "nexus" || quiet) return; // quiet refreshes keep the old values on screen
+    real.classList.remove("leaving"); real.classList.remove("nexus-view");
+    real.innerHTML = skeleton(view);
+  }, 280);
+  let failedErr = null;
+  try { await views[view](stage); state.lastGood[view] = new Date(); } catch (e) { if (seq === renderSeq) console.error(e); failedErr = e; }
+  clearTimeout(loading);
+  stage.remove();
+  if (seq !== renderSeq) return; // the person already moved on
+  real.classList.remove("leaving");
+  real.classList.toggle("nexus-view", view === "nexus");
+  if (failedErr) real.innerHTML = `${vhead(TITLES[view])}${rule}<section class="panel">${blockError(TITLES[view].toLowerCase(), failedErr)}</section>`;
+  else real.replaceChildren(...stage.childNodes);
+  wire(real);
+  if (quiet) {
+    real.scrollTop = before.scroll;
+    if (!reducedMotion) {
+      flipFrom(before.rects, real);
+      $$("[data-live]", real).forEach(el => { const was = before.live.get(el.dataset.live); if (was != null && was !== el.textContent) el.classList.add(numOf(el.textContent) >= numOf(was) ? "tick-up" : "tick-down"); });
+    }
+    if (before.fk) $(`[data-fk="${CSS.escape(before.fk)}"]`, real)?.focus({ preventScroll: true });
+    placeFilaments(real, true);
+  } else {
+    real.scrollTop = 0;
+    if (transition && !reducedMotion) { real.classList.remove("entering"); void real.offsetWidth; real.classList.add("entering"); }
+    placeFilaments(real, false);
+  }
+}
+
+function wire(v) {
+  v.querySelectorAll("[data-sym]").forEach(r => {
+    r.addEventListener("click", () => openQuote(r.dataset.sym, r));
+    if (r.tagName === "TR") r.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openQuote(r.dataset.sym, r); } });
+  });
+  v.querySelectorAll("[data-retry]").forEach(b => b.addEventListener("click", () => { state.summary = null; render(); }));
+  v.querySelectorAll("[data-refresh]").forEach(b => b.addEventListener("click", () => $("#refresh").click()));
+}
+
+addEventListener("resize", () => { placeRailBar(); placeFilaments(document, false); });
+document.fonts?.ready.then(() => { placeRailBar(); placeFilaments(document, false); });
+
+// a phone gets the short placeholder; the examples fit only on wider screens
+const narrow = matchMedia("(max-width: 640px)");
+const placeholder = () => { $("#cmd-input").placeholder = narrow.matches ? "Ticker or command" : "Ticker or command: NVDA, NEWS, SCREEN"; };
+narrow.addEventListener("change", placeholder); placeholder();
+
 (async function boot() {
-  const railWidth = () => $("#rail").getBoundingClientRect().width || 188;
-  World.init($("#world-bg"), $("#world-fx"), { onPick: pickItem, onArrive: arrive, inset: railWidth() });
-  addEventListener("resize", () => { World.setInset(railWidth()); moveGlider(); });
+  const railWidth = () => (getComputedStyle($("#rail")).display === "none" ? 0 : $("#rail").getBoundingClientRect().width);
+  const view = $("#view");
+  World.init($("#world-bg"), $("#world-fx"), { onPick: pickItem, onArrive: arrive, inset: railWidth(),
+    onParallax: (x, y) => { view.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0)`; } });
+  addEventListener("resize", () => World.setInset(railWidth()));
   tickClock(); setInterval(tickClock, 1000);
-  summary().then(updateModeLabel).catch(() => {});
   const h = location.hash.slice(1); if (views[h]) state.view = h;
   go(state.view);
-  window.addEventListener("hashchange", () => go(location.hash.slice(1)));
-  loadTape();
-  setInterval(loadTape, 60_000);
+  window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (v !== state.view) go(v); });
+  loadTape(); setInterval(loadTape, 60_000);
   feedWorld(true);
   checkUpdate(); setInterval(checkUpdate, 6 * 3600 * 1000);
   showVersion(); setInterval(showVersion, 10 * 60 * 1000);
   setInterval(() => feedWorld(false), 90_000);
-  setInterval(() => { if (["overview", "markets"].includes(state.view)) render(); }, 120_000);
+  setInterval(() => { if (["overview", "markets"].includes(state.view) && $("#drawer").classList.contains("hidden")) render(); }, 120_000);
 })();
