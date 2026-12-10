@@ -2,7 +2,7 @@
 import logging
 from datetime import date
 
-from .. import config, db
+from .. import config, db, vault
 from ..market import news, quotes
 from . import llm
 
@@ -49,6 +49,7 @@ class Agent:
             else:
                 db.record_run(self.key, "needs setup", "Sign in to Claude to start research: run  ant auth login  (or add ANTHROPIC_API_KEY to .env)")
                 return 0
+            filed = []
             for title, body in sections:
                 tags = []
                 lines = body.splitlines()
@@ -56,6 +57,12 @@ class Agent:
                     tags = [t.strip() for t in lines[-1][5:].split(",") if t.strip()]
                     body = "\n".join(lines[:-1]).strip()
                 db.add_note(self.key, title, body, tags)
+                filed.append((title, body, tags))
+            if mode == "live":  # sample notes never go to the vault
+                try:
+                    vault.write_notes(self.label, filed)
+                except Exception:
+                    log.exception("could not write %s notes to the vault", self.key)
             db.record_run(self.key, "ok", f"{len(sections)} notes, {mode}")
             return len(sections)
         except Exception as exc:

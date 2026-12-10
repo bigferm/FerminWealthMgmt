@@ -69,6 +69,10 @@ To turn on live research, run `ant auth login` once (or set `ANTHROPIC_API_KEY` 
 
 For 24/7 research, leave the hub running (or start it at login with Windows Task Scheduler pointing at `run.sh` through Git Bash).
 
+### Daily briefs in your Obsidian vault
+
+Every live agent run is also appended to your Obsidian vault as `Research/Daily briefs/YYYY-MM-DD.md`: one file per day, one section per run, with tags as Obsidian `#tags` and watchlist tickers as `[[NVDA]]` links. It turns on by itself if a vault exists at `Documents/Fermin Vault`; point `VAULT_PATH` in `.env` somewhere else to change it. The hub only appends to that folder, never reads the vault, strips anything that looks like an account number, and never writes sample notes there.
+
 ## Market data
 
 Quotes, history and the screener come from Yahoo Finance via `yfinance` (free, delayed). If it can't be reached, the hub falls back to demo prices and marks them `demo`. Edit `WATCHLIST` in `.env`.

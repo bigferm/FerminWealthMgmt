@@ -38,5 +38,7 @@ AGENT_INTERVALS = {
     "hustle": env_int("AGENT_INTERVAL_HUSTLE", 1440),
     "brief": env_int("AGENT_INTERVAL_BRIEF", 120),
 }
+# Obsidian vault for daily briefs; blank = use ~/Documents/Fermin Vault if it exists
+VAULT_PATH = env("VAULT_PATH")
 # Turn off background jobs (used by tests)
 SCHEDULER_ENABLED = env("HUB_SCHEDULER", "1") != "0"
