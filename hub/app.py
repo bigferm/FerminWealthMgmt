@@ -346,7 +346,7 @@ def index():
 
 def main():
     import uvicorn
-    print(f"\n  Fermin Wealth Hub  ->  http://{config.HOST}:{config.PORT}\n")
+    print(f"\n  Ferminal  ->  http://{config.HOST}:{config.PORT}\n")
     uvicorn.run(app, host=config.HOST, port=config.PORT, log_level="warning")
 
 

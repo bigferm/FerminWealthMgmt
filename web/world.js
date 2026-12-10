@@ -36,7 +36,7 @@ const World = (() => {
   // same world rather than a page swap. shift moves the tree sideways (fraction of the stage
   // width), yaw turns it, zoom is the player's own scroll-wheel dolly on the Nexus.
   const SHOTS = {
-    nexus: { dist: 1380, height: 320, yaw: 0, shift: 0 },
+    nexus: { dist: 1380, height: 320, yaw: 0, shift: 0.17 },   // the tree stands right of the title card
     overview: { dist: 1750, height: 520, yaw: 0.55, shift: 0.24 },
     portfolio: { dist: 980, height: 600, yaw: -0.7, shift: 0.26 },
     forecast: { dist: 2600, height: 1100, yaw: -0.25, shift: 0.24 },   // pulled far back and up: the long view
@@ -535,7 +535,7 @@ const World = (() => {
       const end = pr[L - 1];
       if (d > 0.35) {
         ctx.globalCompositeOperation = "source-over";
-        ctx.font = "500 11px 'JetBrains Mono', monospace"; ctx.fillStyle = rgba(r.col, 0.9 * fade);
+        ctx.font = "12px 'Times New Roman', 'Liberation Serif', Times, serif"; ctx.fillStyle = rgba(r.col, 0.9 * fade);
         ctx.fillText(`${r.symbol} ${r.change >= 0 ? "+" : ""}${r.change.toFixed(2)}%`, end.x + 8, end.y + 4);
         ctx.globalCompositeOperation = "lighter";
       }
@@ -563,7 +563,7 @@ const World = (() => {
 
   function drawLabels() {
     ctx.globalCompositeOperation = "source-over";
-    ctx.font = "500 13px 'Public Sans', sans-serif"; ctx.textAlign = "center"; ctx.shadowColor = "rgba(0,0,0,.9)"; ctx.shadowBlur = 8;
+    ctx.font = "italic 15px 'Times New Roman', 'Liberation Serif', Times, serif"; ctx.textAlign = "center"; ctx.shadowColor = "rgba(0,0,0,.9)"; ctx.shadowBlur = 8;
     mains.forEach(g => {
       const p = g.p, q = project(p[0] * 1.25, p[1] + 40, p[2] * 1.25); if (!q) return;
       const d = depthOf(q.z); if (d < 0.3) return;
@@ -650,12 +650,12 @@ const World = (() => {
     const tip = hover, it = tip && tip.item; if (!it || !tip.q || !focus) return;
     const lines = [it.title || "", it.sub || ""].filter(Boolean).map(s => String(s).slice(0, 72));
     ctx.globalCompositeOperation = "source-over";
-    ctx.font = "600 13px 'Public Sans', sans-serif";
+    ctx.font = "15px 'Times New Roman', 'Liberation Serif', Times, serif";
     const w = Math.max(...lines.map(l => ctx.measureText(l).width)) + 26, h = 20 + lines.length * 18;
     let x = tip.q.x + 16, y = tip.q.y - h - 10; if (x + w > W - 8) x = tip.q.x - w - 16; if (y < 70) y = tip.q.y + 16;
     ctx.fillStyle = "rgba(5,12,24,0.9)"; ctx.strokeStyle = rgba(STREAM[tip.stream].color, 0.5);
     ctx.beginPath(); ctx.roundRect(x, y, w, h, 10); ctx.fill(); ctx.stroke();
-    lines.forEach((l, i) => { ctx.fillStyle = i ? "rgba(175,195,215,0.95)" : "#f1f8ff"; ctx.font = i ? "12px 'Public Sans', sans-serif" : "600 13px 'Public Sans', sans-serif"; ctx.fillText(l, x + 13, y + 24 + i * 18); });
+    lines.forEach((l, i) => { ctx.fillStyle = i ? "rgba(175,195,215,0.95)" : "#f1f8ff"; ctx.font = i ? "italic 13px 'Times New Roman', 'Liberation Serif', Times, serif" : "15px 'Times New Roman', 'Liberation Serif', Times, serif"; ctx.fillText(l, x + 13, y + 24 + i * 18); });
   }
 
   function pickTip(mx, my) {

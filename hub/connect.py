@@ -161,7 +161,7 @@ def plaid_save_keys(client_id: str, secret: str, env: str) -> dict:
 
 def plaid_link_token() -> str:
     return plaid_call("/link/token/create", {
-        "client_name": "Fermin Terminal", "language": "en", "country_codes": ["US"],
+        "client_name": "Ferminal", "language": "en", "country_codes": ["US"],
         "user": {"client_user_id": "local-user"}, "products": ["transactions"],
     })["link_token"]
 

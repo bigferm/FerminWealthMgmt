@@ -1,4 +1,4 @@
-# Fermin Terminal
+# Ferminal
 
 A private, local finance hub: every account in one place, live market feeds, a screener and newswire, and an always-on research desk of Claude agents. It runs on your machine at `http://127.0.0.1:8777` and nothing leaves it except calls to the data sources you turn on.
 
@@ -16,7 +16,7 @@ cd FerminWealthMgmt
 ./install-windows.sh
 ```
 
-This sets everything up and puts **Fermin Terminal** on your Desktop and in the Start menu. It opens in its own window (Windows' built-in Edge WebView2 engine), with no browser, tabs or address bar. To also start it when you sign in, so the research agents keep running, use `./install-windows.sh -Autostart`.
+This sets everything up and puts **Ferminal** on your Desktop and in the Start menu. It opens in its own window (Windows' built-in Edge WebView2 engine), with no browser, tabs or address bar. To also start it when you sign in, so the research agents keep running, use `./install-windows.sh -Autostart`.
 
 Updates: the app runs straight from this folder, which tracks the project's GitHub branch. When new changes are pushed, an **Update ready** button appears in the top bar. Click it and the app pulls the changes, installs any new packages and restarts itself.
 
