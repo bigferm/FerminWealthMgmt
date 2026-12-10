@@ -112,11 +112,15 @@ def history(symbol: str, period: str = "6mo") -> list[dict]:
         try:
             df = yf.Ticker(symbol).history(period=period, interval="1d")
             if not df.empty:
-                return [{"date": i.strftime("%Y-%m-%d"), "close": round(float(r["Close"]), 2),
+                return [{"date": i.strftime("%Y-%m-%d"), "close": round(float(r["Close"]), 2 if float(r["Close"]) >= 10 else 5),
                          "volume": int(r["Volume"])} for i, r in df.iterrows()]
         except Exception as exc:
             log.warning("history failed for %s: %s", symbol, exc)
-    days = {"1mo": 22, "3mo": 64, "6mo": 126, "1y": 252, "5y": 1260}.get(period, 126)
+    return _demo_history(symbol, period)
+
+
+def _demo_history(symbol: str, period: str) -> list[dict]:
+    days = {"1mo": 22, "3mo": 64, "6mo": 126, "1y": 252, "5y": 1260, "10y": 2520, "max": 2520}.get(period, 126)
     base, s = _demo_quote(symbol)["price"], _seed(symbol)
     today = date.today()
     return [{"date": (today - timedelta(days=int((days - i) * 1.45))).isoformat(),

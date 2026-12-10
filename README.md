@@ -22,7 +22,7 @@ Updates: the app runs straight from this folder, which tracks the project's GitH
 
 If you'd rather use a browser, `./run.sh` starts the same hub at http://127.0.0.1:8777. With no accounts connected it runs on realistic demo data.
 
-Keyboard: `1`-`9` switch screens, `/` focuses the command bar, type a ticker (`NVDA`) or a command (`NEWS`, `SCREEN`, `PORT`, `RES`, `TREE`) and press Enter. `Esc` closes the quote drawer.
+Keyboard: `1`-`9` switch screens, `/` focuses the command bar, type a ticker (`NVDA`), a command (`NEWS`, `SCREEN`, `PORT`, `FC`, `RES`, `TREE`) or a question (`what if I put $1,000 in NVDA in 2018?`) and press Enter. `Esc` closes the quote drawer.
 
 ## Screens
 
@@ -31,12 +31,18 @@ Keyboard: `1`-`9` switch screens, `/` focuses the command bar, type a ticker (`N
 | 1 | Nexus | The living tree of your finances, with an inflow feed of what just arrived |
 | 2 | Overview | Net worth, today's move, allocation, net-worth history, markets, research and headlines |
 | 3 | Portfolio | Every holding combined across brokers, plus each account and its positions |
-| 4 | Markets | Indices, sector heatmap, watchlist |
-| 5 | Screener | Filter large caps by sector, price and day change, with presets |
-| 6 | Newswire | WSJ, CNBC, MarketWatch, Reuters, Yahoo, Seeking Alpha and Fed headlines |
-| 7 | Research Desk | Notes from the three agents, filter, pin, or run an agent now |
-| 8 | Cash Flow | 30-day income, spending by category, transactions |
+| 4 | Forecast | Where your money is heading in 1, 5, 10, 20, 30 and 50 years, with a monthly-contribution control, and the **What if** bot |
+| 5 | Cash Flow | 30-day income, spending by category, transactions |
+| 6 | Markets | Indices, sector heatmap, watchlist, and the Screener tab (large caps by sector, price and day change) |
+| 7 | Newswire | WSJ, CNBC, MarketWatch, Reuters, Yahoo, Seeking Alpha and Fed headlines |
+| 8 | Research Desk | Notes from the three agents, filter, pin, or run an agent now |
 | 9 | Connect accounts | Link Robinhood, Schwab, banks (Plaid) or upload a CSV, all in the app |
+
+## Forecast and the What if bot
+
+**Forecast** projects your net worth forward. Each holding gets an expected yearly return that is mostly a long-run average for its kind of asset (about 8% for a single stock, 7.5% for a broad fund, 3.5% for cash), nudged a little by its own last five years, plus a volatility measured from its price history. The app simulates 2,000 paths year by year with whatever you add each month and shows the likely (median) outcome with a shaded range from rough years (10th percentile) to great years (90th). Switch to today's dollars to take out 2.5% inflation a year.
+
+**What if** answers plain-English questions: "what if I put $1,000 in NVDA in 2018?", "$500 a month in VOO for 30 years", "$10k in AAPL vs MSFT for 10 years". A past start date is replayed on real closing prices first, then projected forward. "Show on chart" lays a scenario over your own forecast. You can also type the question straight into the command bar. If Claude is signed in, it reads questions the built-in parser can't. These are estimates, not promises or advice.
 
 ## Connecting real accounts
 

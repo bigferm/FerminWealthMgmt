@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
-from . import config, connect, connectors, db, portfolio, scheduler, updater
+from . import config, connect, connectors, db, forecast, portfolio, scheduler, updater
 from .agents.researchers import AGENTS, status as agent_status
 from .market import news, quotes
 
@@ -157,6 +157,27 @@ def api_run_agent(agent: str):
 def api_pin(note_id: int, pinned: bool = True):
     db.set_pinned(note_id, pinned)
     return {"ok": True}
+
+
+# ---------- forecasts: the portfolio's future and the what-if bot ----------
+@app.get("/api/forecast")
+def api_forecast(monthly: float = 0.0, real: bool = False, start: float | None = None):
+    if not 0 <= monthly <= 1_000_000:
+        raise HTTPException(400, "monthly must be between 0 and 1,000,000")
+    return forecast.portfolio_forecast(monthly, real, start)
+
+
+class WhatIf(BaseModel):
+    question: str
+    real: bool = False
+
+
+@app.post("/api/forecast/whatif")
+def api_whatif(body: WhatIf):
+    try:
+        return forecast.whatif(body.question, body.real)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 # ---------- app updates from the project's GitHub branch ----------
