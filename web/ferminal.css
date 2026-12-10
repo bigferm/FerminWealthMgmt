@@ -55,6 +55,14 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 60; pointer-event
 /* the frame darkens at its edges like a projected print */
 body::before { content: ""; position: fixed; inset: 0; z-index: 59; pointer-events: none; background: radial-gradient(130% 110% at 55% 45%, transparent 62%, rgba(0, 2, 12, 0.55) 100%); }
 
+/* four registration marks hold the corners of the frame, each cut a little differently */
+.gate { position: fixed; inset: 10px; pointer-events: none; z-index: 6; }
+.gate i { position: absolute; width: 13px; height: 13px; border-color: rgba(158, 171, 198, 0.32); border-style: solid; border-width: 0; }
+.gate i:nth-child(1) { top: 0; left: 0; border-top-width: 1px; border-left-width: 1px; }
+.gate i:nth-child(2) { top: 0; right: 0; border-top-width: 1px; border-right-width: 1px; width: 9px; }
+.gate i:nth-child(3) { bottom: 0; left: 0; border-bottom-width: 1px; border-left-width: 1px; height: 9px; }
+.gate i:nth-child(4) { bottom: 0; right: 0; border-bottom-width: 1px; border-right-width: 1px; width: 15px; height: 11px; }
+
 /* ---------- the world behind everything ---------- */
 .world { position: fixed; inset: 0; width: 100vw; height: 100vh; }
 .world.fx { cursor: grab; }

@@ -383,14 +383,22 @@ const World = (() => {
       stars = Array.from({ length: 1400 }, () => {
         const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = 9000;
         const y = Math.abs(u) * r * 0.9 + 300, rr = Math.sqrt(1 - u * u) * r;
-        return { p: [Math.cos(th) * rr, y, Math.sin(th) * rr], m: rnd() ** 4 * 1.8 + 0.3, ph: rnd() * 6.28 };
+        const tone = rnd(), col = tone < 0.07 ? "255,236,212" : tone < 0.2 ? "176,220,255" : "214,232,255";
+        return { p: [Math.cos(th) * rr, y, Math.sin(th) * rr], m: rnd() ** 4 * 1.8 + 0.3, ph: rnd() * 6.28, col, cut: rnd() * 0.6 };
       });
     }
     for (const s of stars) {
       const q = project(...s.p); if (!q || q.y > CAM.cy + pitch * 60) continue;
       const a = 0.45 + 0.55 * Math.abs(Math.sin(s.ph + t * 0.0006));
-      ctx.fillStyle = `rgba(214,232,255,${a * 0.85})`;
+      ctx.fillStyle = `rgba(${s.col},${a * 0.85})`;
       ctx.fillRect(q.x, q.y, s.m, s.m);
+      // the brightest few carry a four-point glint, each one cut at its own slight angle and length
+      if (s.m > 1.45) {
+        const L = s.m * (2.6 + s.cut * 3), c = Math.cos(s.cut - 0.3), d = Math.sin(s.cut - 0.3), x = q.x + s.m / 2, y = q.y + s.m / 2;
+        ctx.strokeStyle = `rgba(${s.col},${a * 0.38})`; ctx.lineWidth = 0.6; ctx.beginPath();
+        ctx.moveTo(x - c * L, y - d * L); ctx.lineTo(x + c * L, y + d * L);
+        ctx.moveTo(x + d * L * 0.7, y - c * L * 0.7); ctx.lineTo(x - d * L * 0.7, y + c * L * 0.7); ctx.stroke();
+      }
     }
   }
 
