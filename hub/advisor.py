@@ -167,9 +167,19 @@ SCORE_WEIGHTS = {"savings": 0.20, "safety": 0.20, "debt": 0.20, "diversification
 NW_MULTIPLES = [(25, 0.25), (30, 1), (35, 2), (40, 3), (45, 4), (50, 6), (55, 7), (60, 8), (67, 10)]
 
 
+def data_source_of(accounts: list[dict]) -> str:
+    """'demo' when every connected account is sample data, 'live' when any real account exists, 'none' when empty.
+    Manual items are the user's own entries and never make real data look like demo (or the reverse)."""
+    real = [a for a in accounts or [] if a.get("source") != "manual" and a.get("type") != "manual"]
+    if not real:
+        return "none" if not accounts else "manual"
+    return "demo" if all(a.get("source") == "demo" for a in real) else "live"
+
+
 # ----------------------------------------------------------------------------- profile
 def _to_fraction(v: float) -> float:
-    return v / 100 if v > 1 else v
+    """Rates may be given as 0.24 or 24. Every fractional field caps below 100%, so 1 or more can only be a percent."""
+    return v / 100 if v >= 1 else v
 
 
 def normalize_profile(raw: dict | None) -> dict:
@@ -194,9 +204,11 @@ def normalize_profile(raw: dict | None) -> dict:
                 v = [x for x in v.replace(";", ",").split(",")]
             if not isinstance(v, (list, tuple)):
                 raise ValueError(f"{k} must be a list of strings")
-            v = [str(x).strip().lower() if k == "skills" else str(x).strip() for x in v if str(x).strip()]
+            if len(v) > 50:
+                raise ValueError(f"{k} can have at most 50 entries")
+            v = [(str(x).strip().lower() if k == "skills" else str(x).strip())[:80] for x in v if str(x).strip()]
         elif k == "employer_stock_symbol":
-            v = str(v).strip().upper() or None
+            v = str(v).strip().upper()[:12] or None
         elif k == "target_mix":
             if not isinstance(v, dict):
                 raise ValueError("target_mix must be an object like {\"stocks\": 70, \"bonds\": 25, \"crypto\": 5}")
@@ -211,11 +223,13 @@ def normalize_profile(raw: dict | None) -> dict:
         elif k == "other_debts":
             if not isinstance(v, list):
                 raise ValueError("other_debts must be a list of {name, balance, apr}")
+            if len(v) > 50:
+                raise ValueError("other_debts can have at most 50 entries")
             debts = []
             for d in v:
                 if not isinstance(d, dict):
                     raise ValueError("other_debts entries must be objects")
-                debts.append({"name": str(d.get("name", "Debt")), "balance": _num("balance", d.get("balance", 0), 0, 1e9),
+                debts.append({"name": str(d.get("name", "Debt"))[:80], "balance": _num("balance", d.get("balance", 0), 0, 1e9),
                               "apr": _to_fraction(_num("apr", d.get("apr", 0), 0, 99))})
             v = debts
         elif k in _NUMERIC:
@@ -347,7 +361,7 @@ class Ctx:
             self.monthly_expenses, self.expenses_inferred = None, True
         self.savings_rate = ((self.cash_in - self.cash_out) / self.cash_in) if self.cash_in > 0 else None
         self.bracket = profile["tax_bracket"]
-        self.source = "demo" if self.accounts and all(a.get("source") == "demo" for a in self.accounts) else ("live" if self.accounts else "none")
+        self.source = data_source_of(self.accounts)
 
     @property
     def months_liquid(self):
@@ -433,13 +447,13 @@ def r_debt(c: Ctx) -> list[dict]:
         card_note = " If this is only a statement balance you pay in full each month, ignore this play." if d["kind"] == "card" else ""
         out.append(_play(
             pid, "debt", f"Pay off {d['name']}" if hard else f"{d['name']}: payoff vs investing is close",
-            f"{d['name']} carries {usd(bal)} at about {_pct(apr, 1)}{assume_note}. Paying it down is a guaranteed {_pct(apr, 1)} return, "
-            f"{'beating' if hard else 'close to'} the {_pct(eq, 0)} long-run stock return you would only expect, not be promised.",
+            f"{d['name']} carries {usd(bal)} at about {_pct(apr, 1)}{assume_note}. Paying it down saves about {_pct(apr, 1)} a year in interest with no market risk, "
+            f"{'above' if hard else 'close to'} the {_pct(eq, 0)} long-run stock return that is only an expectation, never a promise.",
             guaranteed, 30, "low", "immediately (interest stops accruing)",
             [f"Send every spare dollar above your emergency fund to this balance; it frees about {usd(guaranteed)}/year in interest.",
              "Ask the lender for a lower APR or a 0% balance transfer (watch the fee, usually 3-5%)." if d["kind"] == "card" else "Check refinancing options if the rate is above market.",
              "Keep paying minimums everywhere else; do not skip an employer match to pay debt."],
-            "Guaranteed return, but only if the APR is what we assume." + card_note, 0.9 if hard else 0.55,
+            "The saving depends on the APR being what we assume." + card_note, 0.9 if hard else 0.55,
             [f"APR {_pct(apr, 1)} ({'assumed' if d['apr_assumed'] else 'from profile'})", f"Equity return assumption {_pct(eq, 0)}"],
             low=0.8 if hard else 0.4, high=1.0))
     return out
@@ -769,7 +783,7 @@ def r_subscriptions(c: Ctx) -> list[dict]:
     listing = ", ".join(f"{s['merchant']} {usd(s['annual_cost'])}/yr" for s in subs[:6])
     return [_play(
         "subscription-audit", "spending", "Audit recurring charges and cancel what you do not use",
-        f"Found {len(subs)} recurring charges costing about {usd(total)}/year: {listing}. Cancelling or downgrading even a third of them is guaranteed savings.",
+        f"Found {len(subs)} recurring charges costing about {usd(total)}/year: {listing}. Cancelling or downgrading even a third of them saves money on these estimates.",
         total * 0.3, 20, "low", "next billing cycle", ["List each charge and mark: used weekly / sometimes / never.", "Cancel 'never', downgrade or rotate 'sometimes' services.",
                                                        "Call utilities/internet providers and ask for the retention offer; set a calendar reminder to repeat yearly."],
         "Detection is heuristic from the last transactions shown; confirm each one. Annual billing may be hidden outside the window.", 0.75,
@@ -959,7 +973,7 @@ def waterfall(c: Ctx, amount: float) -> dict:
     for d in sorted(c.debts, key=lambda d: -d["apr"]):
         if d["apr"] >= 0.08:
             steps.append((f"debt-{d['name'].lower().replace(' ', '-')}", f"Pay off {d['name']} ({_pct(d['apr'], 1)})", d["balance"], d["apr"],
-                          "Paying debt at this rate is a guaranteed return above stock expectations."))
+                          "Paying down debt at this rate saves interest with no market risk, more than the assumed stock return."))
     if ex and c.liquid < ex * p["emergency_months"]:
         steps.append(("full-emergency-fund", f"Finish emergency fund ({p['emergency_months']:g} months)", ex * p["emergency_months"] - max(c.liquid, ex), A["hysa_apy"],
                       "Protects investments from being sold in a downturn."))

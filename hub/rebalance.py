@@ -209,8 +209,8 @@ def what_if(summary: dict | None, action: dict, targets: dict | None = None) -> 
             v = float(action[name])
         except (KeyError, TypeError, ValueError):
             return None
-        if v <= 0:
-            raise ValueError(f"{name} must be positive")
+        if not 0 < v <= 1e12:  # also rejects NaN and infinity
+            raise ValueError(f"{name} must be a positive amount")
         return v
 
     if kind == "sell":
@@ -218,6 +218,8 @@ def what_if(summary: dict | None, action: dict, targets: dict | None = None) -> 
         pos = st["symbols"].get(sym)
         if not pos:
             raise ValueError(f"you do not hold {sym or 'that symbol'}")
+        if not pos["quantity"] or pos["value"] <= 0:
+            raise ValueError(f"{sym} has no quantity or value to sell")
         shares, dollars = num("shares"), num("dollars")
         if (shares is None) == (dollars is None):
             raise ValueError("give exactly one of shares or dollars")

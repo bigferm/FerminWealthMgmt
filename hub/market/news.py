@@ -33,6 +33,12 @@ DEMO = [
 feed_status: dict[str, dict] = {}  # source -> {"ok": bool, "error": str, "ts": float}
 
 
+def safe_link(url) -> str:
+    """Only http(s) links survive: a feed must not be able to hand the UI a javascript: or data: URL."""
+    url = str(url or "").strip()
+    return url if url.lower().startswith(("http://", "https://")) else ""
+
+
 def _fetch_feed(source: str, url: str, timeout: float) -> list[dict]:
     """One feed with a socket timeout (feedparser alone has none)."""
     import feedparser
@@ -42,8 +48,8 @@ def _fetch_feed(source: str, url: str, timeout: float) -> list[dict]:
     out = []
     for e in feedparser.parse(body).entries[:15]:
         ts = e.get("published_parsed") or e.get("updated_parsed")
-        out.append({"source": source, "title": e.get("title", "").strip(),
-                    "link": e.get("link", ""), "ts": timegm(ts) if ts else 0})
+        out.append({"source": source, "title": str(e.get("title", "")).strip()[:300],
+                    "link": safe_link(e.get("link", "")), "ts": timegm(ts) if ts else 0})
     return out
 
 

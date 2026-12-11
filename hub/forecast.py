@@ -405,7 +405,7 @@ def symbol_forecast(symbol: str, history, asset_class: str = "equity", horizons_
             "assumed_return_pct": mu * 100, "assumed_volatility_pct": sigma * 100, "cones": cones,
             "outlook": {"label": label, "score": score, "confidence": confidence, "confidence_level": level,
                         "summary": summary,
-                        "caveat": "Not a prediction guarantee: past price behaviour does not assure future results."}}
+                        "caveat": "Not a prediction or a guarantee: past price behaviour does not assure future results."}}
 
 
 # ----------------------------------------------------------------------------- scenarios

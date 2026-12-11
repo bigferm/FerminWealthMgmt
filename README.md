@@ -20,7 +20,7 @@ This sets everything up and puts **Fermin Terminal** on your Desktop and in the 
 
 Updates: the app runs straight from this folder, which tracks the project's GitHub branch. When new changes are pushed, an **Update ready** button appears in the top bar. Click it and the app pulls the changes, installs any new packages and restarts itself.
 
-If you'd rather use a browser, `./run.sh` starts the same hub at http://127.0.0.1:8777. With no accounts connected it runs on realistic demo data.
+If you'd rather use a browser, `./run.sh` starts the same hub at http://127.0.0.1:8777. It starts empty until you connect an account; to try the app on a realistic sample portfolio, set `HUB_MODE=demo` in `.env`.
 
 Keyboard: `1`-`9` and `0` open the first ten screens in rail order (`C` opens Connect accounts, `A` opens the alerts panel), `/` focuses the command bar. Type a ticker (`NVDA`) to open a quote, or put a colon in front for a command: `:brief`, `:alerts`, `:rebal`, `:assets`, `:news`, `:screen`, `:port`, `:mkt`, `:res`, `:cash`, `:fcst`, `:plays`, `:connect`, `:tree`, `:help`. Long unambiguous commands (`NEWS`, `BRIEF`, `REBAL`, `ASSETS`, `ALERTS`, `PLAYS`, `FCST`) also work bare; words that are real tickers (`RES`, `CASH`, `HOME`, `TREE`, `LINK`) need the colon, and `$` forces a quote (`$CASH`). `?` lists every shortcut, `Esc` closes the quote drawer and the alerts panel.
 
@@ -50,7 +50,7 @@ The dot next to the bell is the overall sync health (ok, stale, error); hover it
 
 ## Connecting real accounts
 
-Open **Connect accounts** (press `C`, or click "connect" under DEMO data). Each card walks you through linking, step by step. As soon as one account is connected the hub switches from demo data to your real numbers; disconnect everything and it goes back to demo.
+Open **Connect accounts** (press `C`, or click "connect" under DEMO data). Each card walks you through linking, step by step. Only real sources are shown in the default `live` mode, so the app is empty until the first account is connected (set `HUB_MODE=demo` for a sample portfolio).
 
 | Source | What you do in the app | Notes |
 |---|---|---|
@@ -63,7 +63,7 @@ Where credentials go: Windows Credential Manager (or macOS Keychain) through `ke
 
 The server only answers on `127.0.0.1`, rejects requests addressed to any other host name, and refuses write requests that don't come from its own page, so other websites you visit can't reach it.
 
-`HUB_MODE` in `.env`: `auto` (default) uses demo data until something is connected, `demo` always shows demo data, `live` shows only real sources. Values in `.env` still work as a manual alternative to the in-app flow.
+`HUB_MODE` in `.env`: `live` (default) shows only your real sources and starts empty, `demo` shows a sample portfolio. Anything generated from sample data (alerts, briefs, advice) is labelled demo and is removed when you start in live mode. Values in `.env` still work as a manual alternative to the in-app flow.
 
 ## The research desk
 
@@ -81,23 +81,59 @@ For 24/7 research, leave the hub running (or start it at login with Windows Task
 
 ## Market data
 
-Quotes, history and the screener come from Yahoo Finance via `yfinance` (free, delayed). If it can't be reached, the hub falls back to demo prices and marks them `demo`. Edit `WATCHLIST` in `.env`.
+Quotes, history and the screener come from Yahoo Finance via `yfinance` (free, delayed). Calls are wrapped in a circuit breaker with hard timeouts and stale-while-revalidate caching, so a slow or blocked feed degrades to the last good values and then to demo prices instead of freezing a screen. `GET /api/market/status` reports `live`, `degraded` (delayed) or `demo` with the breaker state; the Markets screen subtitle says `demo prices` when quotes are sample data. Edit `WATCHLIST` in `.env`; breaker and timeout knobs (`HUB_YF_*`, `HUB_CACHE_*`, `HUB_NEWS_TIMEOUT`) are in `hub/config.py`.
+
+## What this app will not do
+
+It is read-only and local. It cannot place trades or move money, and the rebalance, what-if and plan tools only size ideas on screen. Forecasts, money plays, alerts and briefs are educational scenario analysis built on editable assumptions (shown with each result), not financial, tax or investment advice, and not predictions or guarantees. Check any rate, limit or tax rule on the provider's or IRS site before acting.
+
+## API
+
+All routes are under `/api`. Reads are `GET`; every write (`POST`, `PUT`, `DELETE`) must carry the header `X-Hub: 1`, and every request must be addressed to `127.0.0.1`, `localhost` (or the test host), otherwise the server answers 403.
+
+| Area | Routes |
+|---|---|
+| Portfolio | `GET /summary`, `POST /refresh`, `GET /networth/history` |
+| Markets and news | `GET /market/indices`, `/market/watchlist`, `/market/quote/{symbol}`, `/market/history/{symbol}`, `/market/screener`, `/market/heatmap`, `/market/status`, `/news` |
+| Research | `GET /research`, `POST /research/{agent}/run`, `POST /research/notes/{id}/pin` |
+| Forecast | `GET /forecast/portfolio`, `/forecast/goal`, `/forecast/symbol/{symbol}`, `/forecast/scenarios`, `/forecast/risk`, `/forecast/cashflow`, `/forecast/networth` (inputs are capped: 50 years, 5000 paths, bounded amounts; at most 3 simulations run at once) |
+| Money Plays | `GET /advisor/plays`, `/advisor/score`, `/advisor/plan`, `/advisor/waterfall`, `GET`, `POST` (merge) and `PUT` (replace) `/advisor/profile` |
+| Brief | `GET /brief/latest`, `/brief/history`, `/brief/{id}/markdown`, `POST /brief/generate` |
+| Alerts | `GET /alerts`, `GET`/`PUT /alerts/rules`, `POST /alerts/evaluate`, `POST /alerts/{id}/dismiss` |
+| Rebalance | `GET`/`PUT /rebalance/targets`, `GET /rebalance/drift`, `/rebalance/plan`, `/rebalance/lots`, `POST /rebalance/whatif` |
+| Manual assets | `GET`/`POST /assets`, `GET`/`PUT`/`DELETE /assets/{id}` |
+| Sync health | `GET /health`, `GET /health/overall` |
+| Connections | `GET /connect`, Robinhood, Schwab, Plaid and CSV routes under `/connect/...`, `DELETE /connect/{source}` |
+| App | `GET /version`, `GET`/`POST /update`, `POST /shutdown` |
 
 ## Project layout
 
 ```
 hub/
-  app.py              FastAPI server and JSON API
-  portfolio.py        rolls all accounts into one net-worth picture
+  app.py              FastAPI server, local-only middleware, core JSON API
+  config.py           .env settings (mode, intervals, market-data resilience knobs)
+  portfolio.py        rolls all accounts (and manual assets) into one net-worth picture
   connectors/         robinhood, schwab, plaid_bank, csv_import, mock (demo)
-  market/             quotes, screener, heatmap (yfinance), news (RSS)
+  connect.py, secrets.py   connection flows and the credential vault
+  market/             quotes, screener, heatmap (yfinance), news (RSS), resilience.py (breaker, timeouts),
+                      cache.py (stale-while-revalidate), status_api.py (live / delayed / demo badge)
   agents/             Claude research agents and the web-search client
-  scheduler.py        background jobs: agents + net-worth snapshots
+  forecast.py, forecast_api.py       Monte Carlo, goal odds, stress tests, risk, cash flow, net-worth outlook
+  advisor.py, advisor_api.py, advisor_store.py   Money Plays rules, wealth score, plan, profile storage
+  brief.py, brief_api.py             weekly portfolio brief (deterministic, optional Claude narrative)
+  alerts.py, alerts_api.py           rule-based alerts with editable thresholds
+  rebalance.py, rebalance_api.py     targets, drift, what-if, plan, tax-lot-lite (educational)
+  assets.py, assets_api.py           manual assets and liabilities
+  health.py, health_api.py           per-connector sync status and fix hints
+  disclaimers.py      the standard disclaimer text every product API returns
+  lazydb.py           helper for modules that create their own SQLite tables on first use
+  scheduler.py        background jobs: agents, net-worth snapshots, hourly alert evaluation
   db.py               SQLite at data/hub.db
   desktop.py          the desktop app window (pywebview), starts the hub itself
   updater.py          checks GitHub for new commits, pulls and restarts
 windows/              installer helpers (shortcuts, finding the real Python)
 web/                  dashboard (plain HTML/CSS/JS, no build step)
+  app.js, charts.js   shell, shared helpers, core screens, chart primitives
   world.js            the Nexus scene (canvas)
   forecast.js         Forecast screen + quote-drawer forecast
   plays.js            Money Plays screen + Overview teasers
@@ -105,7 +141,7 @@ web/                  dashboard (plain HTML/CSS/JS, no build step)
   alerts.js           bell, alerts panel and screen, rules editor, sync-health dot and panel
   rebalance.js        Rebalance screen
   assets.js           Assets screen (manual assets and liabilities)
-  screens.css         styles for the screens above
+  styles.css, screens.css   base design system and per-screen styles
 tests/                pytest suite, runs offline
 ```
 

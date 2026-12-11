@@ -20,6 +20,7 @@ const post = (path, body) => api(path, { method: "POST", headers: { "Content-Typ
 const del = path => api(path, { method: "DELETE" });
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const usd = (v, d = 0) => (v < 0 ? "-" : "") + "$" + Math.abs(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+const safeUrl = u => (/^https?:\/\//i.test(String(u || "")) ? u : "");
 const pct = v => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
 const cls = v => (v >= 0 ? "up" : "down");
 const ago = ts => { const s = (Date.now() - ts) / 1000; return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`; };
@@ -295,7 +296,7 @@ const sideRows = {
   markets: idx => idx.length ? idx.map(q => `<div class="list-row"><span>${esc(q.name)}</span><span class="num">${q.price.toLocaleString()} <span class="${cls(q.change_pct)}">${pct(q.change_pct)}</span></span></div>`).join("") : emptyBlock("No market data", "Prices didn't load. Try again in a moment.", '<button class="ghost" type="button" data-retry>Retry</button>'),
   research: res => res.notes.length ? res.notes.map(n => `<div class="list-row block"><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}</div>`).join("")
     : emptyBlock("No research notes yet", "The agents file notes here once they have run.", '<a class="ghost" href="#research">Open Research Desk</a>'),
-  news: items => items.length ? items.map(n => `<div class="list-row block"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}<span class="sr"> (opens in a new tab)</span></a><div class="dim small">${esc(n.source)}</div></div>`).join("") : emptyBlock("No headlines yet", "The news feeds didn't respond.", '<a class="ghost" href="#news">Open Newswire</a>'),
+  news: items => items.length ? items.map(n => `<div class="list-row block"><a href="${esc(safeUrl(n.link))}" target="_blank" rel="noopener">${esc(n.title)}<span class="sr"> (opens in a new tab)</span></a><div class="dim small">${esc(n.source)}</div></div>`).join("") : emptyBlock("No headlines yet", "The news feeds didn't respond.", '<a class="ghost" href="#news">Open Newswire</a>'),
 };
 const sidePanels = () => `<div class="grid g-3">
   <div class="panel"><h2 class="panel-h">Markets</h2><div id="ov-mkt"></div></div>
@@ -438,7 +439,7 @@ views.news = async () => {
   $("#view").innerHTML = `
     ${vhead("Newswire", `${items.length} headlines, refreshed every 10 minutes`)}
     <div class="chips" role="group" aria-label="Filter by source">${["", ...sources].map(s => `<button type="button" class="chip ${pick === s ? "on" : ""}" aria-pressed="${pick === s}" data-src="${esc(s)}">${esc(s || "All")}</button>`).join("")}</div>
-    <div class="panel">${!items.length ? emptyBlock("No headlines yet", "The news feeds didn't return anything. This is usually a connection problem.", '<button class="btn" type="button" data-retry>Try again</button>') : ""}${items.filter(i => !pick || i.source === pick).map(n => `<div class="news-item"><span class="num dim">${n.ts ? ago(n.ts * 1000) : ""}</span><span class="src">${esc(n.source)}</span><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}<span class="sr"> (opens in a new tab)</span></a></div>`).join("")}</div>`;
+    <div class="panel">${!items.length ? emptyBlock("No headlines yet", "The news feeds didn't return anything. This is usually a connection problem.", '<button class="btn" type="button" data-retry>Try again</button>') : ""}${items.filter(i => !pick || i.source === pick).map(n => `<div class="news-item"><span class="num dim">${n.ts ? ago(n.ts * 1000) : ""}</span><span class="src">${esc(n.source)}</span><a href="${esc(safeUrl(n.link))}" target="_blank" rel="noopener">${esc(n.title)}<span class="sr"> (opens in a new tab)</span></a></div>`).join("")}</div>`;
   document.querySelectorAll("[data-src]").forEach(b => b.addEventListener("click", () => { state.newsSource = b.dataset.src; render(); }));
 };
 
@@ -612,7 +613,7 @@ function connectSchwab(c) {
       window.open(r.authorization_url, "_blank", "noopener");
       document.querySelectorAll(".steps li")[1].classList.add("on");
       $("#sw-finish").classList.remove("hidden");
-      $("#sw-status").innerHTML = msg(`A Schwab login tab opened. If it didn't, <a class="amber" target="_blank" rel="noopener" href="${esc(r.authorization_url)}">open it here</a>.`);
+      $("#sw-status").innerHTML = msg(`A Schwab login tab opened. If it didn't, <a class="amber" target="_blank" rel="noopener" href="${esc(safeUrl(r.authorization_url))}">open it here</a>.`);
     } catch (err) { $("#sw-status").innerHTML = msg(esc(err.message), "err"); }
   });
   $("#sw-finish").addEventListener("submit", async e => {
@@ -766,7 +767,7 @@ async function feedWorld(firstLoad) {
 function pickItem(it) {
   if (!it || !it.action) return;
   if (it.action.quote) openQuote(it.action.quote);
-  else if (it.action.link) window.open(it.action.link, "_blank", "noopener");
+  else if (safeUrl(it.action.link)) window.open(safeUrl(it.action.link), "_blank", "noopener");
   else if (it.action.view) { if (it.action.agent) state.researchFilter = it.action.agent; go(it.action.view); }
 }
 

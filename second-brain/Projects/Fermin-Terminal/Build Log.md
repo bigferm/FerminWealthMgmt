@@ -73,3 +73,9 @@ Verified at 1440x900, 1024x768 and 390x844 on all 11 screens with no console err
 - Rail grouped into five sections (15 screens); bell + health dot in the top bar; alerts polled every 2 minutes in place.
 - Fixed: Overview/Markets re-rendered every 2 minutes and flashed skeletons; DEMO pill vanished once manual accounts existed; Portfolio showed a duplicate tag for manual accounts.
 - Verified with Playwright at 1440x900, 1024x768 and 390x844 on demo data (seeded manual assets, brief, alert rule, targets); no console errors; 157 tests pass (4 new static tests).
+
+## 2026-12-11 (review pass)
+- Skeptical review of everything since 5c08a77: security, math, product trust, README. Full table in [[Projects/Fermin-Terminal/Review-2026-12-11]].
+- Fixed with tests (157 to 295 passing): javascript: links from RSS feeds, demo data labelled live when a manual asset existed, Claude narrative written from demo numbers, unbounded goal inputs and unthrottled Monte Carlo (now 429 when 3 are running), NaN/Infinity JSON bodies, as_of overflow that silently hid all manual assets, demo alerts and briefs surviving into live mode, credential text in sync errors, unbounded profile text, 1% read as 100%, "guaranteed" wording, README (HUB_MODE, API list, layout).
+- Verified: middleware blocks every write without `X-Hub` and every foreign Host on all routers (100 route cases); XSS payloads in asset, profile, note, alert and brief text render as plain text on all screens (Playwright).
+- Open: rename per-symbol outlook labels, surface the market-status badge, decide whether concentration excludes manual assets.

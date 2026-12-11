@@ -1,17 +1,29 @@
 """Forecast endpoints. Register with ``app.include_router(forecast_api.router)``."""
-from fastapi import APIRouter, HTTPException, Query
+import threading
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from . import config, db, forecast as fc, portfolio
 from .market import quotes
 
 router = APIRouter(prefix="/api/forecast")
+_SIM_SLOTS = threading.BoundedSemaphore(3)  # Monte Carlo is CPU-bound: never let requests pile up behind each other
+
+
+def _sim_slot():
+    if not _SIM_SLOTS.acquire(blocking=False):
+        raise HTTPException(429, "Too many simulations running; try again in a few seconds")
+    try:
+        yield
+    finally:
+        _SIM_SLOTS.release()
 
 
 def _inputs() -> dict:
     return fc.load_inputs()
 
 
-@router.get("/portfolio")
+@router.get("/portfolio", dependencies=[Depends(_sim_slot)])
 def forecast_portfolio(years: int = Query(20, ge=1, le=50), monthly_contribution: float = Query(0.0, ge=0, le=1e7),
                        inflation: float = Query(0.0, ge=0, le=0.25), paths: int = Query(1000, ge=100, le=5000),
                        method: str = Query("gbm", pattern="^(gbm|bootstrap)$"), seed: int = 42):
@@ -23,9 +35,9 @@ def forecast_portfolio(years: int = Query(20, ge=1, le=50), monthly_contribution
     return out
 
 
-@router.get("/goal")
-def forecast_goal(target: float = Query(..., gt=0), years: float = Query(..., gt=0, le=60),
-                  monthly: float = Query(0.0, ge=0), inflation: float = Query(0.025, ge=0, le=0.25),
+@router.get("/goal", dependencies=[Depends(_sim_slot)])
+def forecast_goal(target: float = Query(..., gt=0, le=1e13), years: float = Query(..., gt=0, le=60),
+                  monthly: float = Query(0.0, ge=0, le=1e7), inflation: float = Query(0.025, ge=0, le=0.25),
                   paths: int = Query(2000, ge=100, le=5000), desired: float = Query(0.85, gt=0, lt=1),
                   method: str = Query("gbm", pattern="^(gbm|bootstrap)$"), seed: int = 42):
     d = _inputs()

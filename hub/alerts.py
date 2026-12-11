@@ -15,7 +15,7 @@ import statistics
 from datetime import date, datetime, timedelta, timezone
 
 from . import db, disclaimers, health, portfolio, rebalance
-from .advisor import ASSUMPTIONS
+from .advisor import ASSUMPTIONS, data_source_of
 from .lazydb import conn
 
 log = logging.getLogger(__name__)
@@ -93,7 +93,7 @@ def set_rules(patch: dict) -> list[dict]:
                 thr = float(thr)
             except (TypeError, ValueError):
                 raise ValueError(f"{k}.threshold must be a number")
-            if thr < 0 or (thr == 0 and k != "new_high") or thr > 1e9:
+            if not 0 <= thr <= 1e9 or (thr == 0 and k != "new_high"):  # also rejects NaN
                 raise ValueError(f"{k}.threshold must be positive")
         updates[k] = (int(enabled), thr)
     with conn(_DDL) as c:
@@ -225,6 +225,7 @@ def evaluate(summary: dict | None = None, now: datetime | None = None, history: 
     rules = {r["key"]: r for r in get_rules()}
     cands = _detect(summary, rules, history, health_report, now.date()) if summary.get("accounts") else []
     stamp = now.isoformat(timespec="seconds")
+    demo = data_source_of(summary.get("accounts") or []) == "demo"  # tagged so sample alerts can be purged in live mode
     new, touched, resolved = [], 0, 0
     live_keys = {c["key"] for c in cands}
     with conn(_DDL) as c:
@@ -237,7 +238,8 @@ def evaluate(summary: dict | None = None, now: datetime | None = None, history: 
             else:
                 cur = c.execute("INSERT INTO alerts (rule, dedupe_key, severity, title, message, data, created_at, last_seen) "
                                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                                (cd["rule"], cd["key"], cd["severity"], cd["title"], cd["message"], json.dumps(cd["data"]), stamp, stamp))
+                                (cd["rule"], cd["key"], cd["severity"], cd["title"], cd["message"],
+                                 json.dumps({**cd["data"], **({"demo": True} if demo else {})}), stamp, stamp))
                 new.append(cur.lastrowid)
         for row in c.execute("SELECT id, dedupe_key FROM alerts WHERE resolved_at IS NULL AND rule IN (%s)"
                              % ",".join("?" * len(CONDITION)), tuple(CONDITION)).fetchall():
@@ -246,6 +248,12 @@ def evaluate(summary: dict | None = None, now: datetime | None = None, history: 
                 resolved += 1
     return {"evaluated_at": stamp, "candidates": len(cands), "fired": [a for a in list_alerts(include_dismissed=True) if a["id"] in new],
             "touched": touched, "resolved": resolved}
+
+
+def purge_demo() -> None:
+    """Live mode: drop alerts that were raised from sample data so they never look like real findings."""
+    with conn(_DDL) as c:
+        c.execute("DELETE FROM alerts WHERE data LIKE '%\"demo\": true%'")
 
 
 def evaluate_safe() -> None:

@@ -6,6 +6,7 @@ records into ok / stale / error badges with a plain-English message and a fix hi
 """
 import json
 import logging
+import re
 import time
 from datetime import datetime, timezone
 
@@ -46,6 +47,15 @@ def _parse(s: str | None) -> datetime | None:
         return None
 
 
+_SECRET = re.compile(r"(?i)(?:((?:secret|token|password|passwd|api[_-]?key|authorization|client[_-]?secret|access[_-]?token)"
+                     r"[\"']?\s*[:=]\s*[\"']?(?:bearer\s+)?)|(\bbearer\s+))([A-Za-z0-9._~+/=-]{6,})")
+
+
+def scrub(text: str) -> str:
+    """Error text is shown in the UI and alerts: never let a credential ride along in it."""
+    return _SECRET.sub(lambda m: (m.group(1) or m.group(2)) + "[hidden]", str(text))
+
+
 def record(name: str, ok: bool, error: str = "") -> None:
     """Called at gather time. Never raises: health tracking must not break data collection."""
     try:
@@ -56,7 +66,7 @@ def record(name: str, ok: bool, error: str = "") -> None:
                 "ON CONFLICT(name) DO UPDATE SET last_attempt = excluded.last_attempt, "
                 "last_success = COALESCE(excluded.last_success, connector_health.last_success), "
                 "last_error = excluded.last_error",
-                (name, now, now if ok else None, "" if ok else str(error)[:500]))
+                (name, now, now if ok else None, "" if ok else scrub(error)[:500]))
     except Exception as exc:  # pragma: no cover - defensive
         log.warning("health record failed: %s", exc)
 

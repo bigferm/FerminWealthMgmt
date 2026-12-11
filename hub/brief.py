@@ -147,7 +147,7 @@ def build(summary: dict | None = None, inputs: dict | None = None, now: datetime
 
     return {"generated_at": now.isoformat(timespec="seconds"),
             "period": {"start": (now - timedelta(days=7)).date().isoformat(), "end": now.date().isoformat()},
-            "headline": headline, "data_source": "demo" if summary.get("accounts") and all(a.get("source") == "demo" for a in summary["accounts"]) else ("live" if summary.get("accounts") else "none"),
+            "headline": headline, "data_source": advisor.data_source_of(summary.get("accounts") or []),
             "what_changed": {"net_worth": nw, "today": day, "items": changes},
             "top_movers": movers, "risk_flags": flags, "risk_metrics": metrics, "top_plays": plays,
             "upcoming_catalysts": catalysts, "next_actions": actions[:7], "sync_issues": sync_issues,
@@ -155,6 +155,8 @@ def build(summary: dict | None = None, inputs: dict | None = None, now: datetime
 
 
 def _narrative(doc: dict) -> tuple[str | None, str]:
+    if doc.get("data_source") == "demo":
+        return None, "skipped: sample data (a narrative would present made-up figures as real)"
     if not llm.has_credentials():
         return None, "skipped: no Claude credentials"
     facts = {k: doc[k] for k in ("headline", "what_changed", "top_movers", "risk_flags", "top_plays")}
@@ -176,6 +178,12 @@ def generate(narrative: bool = True, **kw) -> dict:
                         (doc["generated_at"], doc["headline"], json.dumps(doc, default=str)))
         doc["id"] = cur.lastrowid
     return doc
+
+
+def purge_demo() -> None:
+    """Live mode: drop briefs generated from sample data."""
+    with conn(_DDL) as c:
+        c.execute("DELETE FROM briefs WHERE doc LIKE '%\"data_source\": \"demo\"%'")
 
 
 def _load(row) -> dict:
@@ -202,6 +210,8 @@ def history(limit: int = 20) -> list[dict]:
 def to_markdown(doc: dict) -> str:
     nw = doc["what_changed"]["net_worth"]
     L = [f"# Portfolio Brief: {doc['period']['start']} to {doc['period']['end']}", "", f"**{doc['headline']}**", ""]
+    if doc.get("data_source") == "demo":
+        L += ["> **Sample data.** This brief was generated from demo accounts, not your real money.", ""]
     if doc.get("narrative"):
         L += [doc["narrative"], ""]
     L += ["## What changed", ""] + [f"- {i}" for i in doc["what_changed"]["items"]]

@@ -7,11 +7,11 @@ from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 import hashlib
 import os
 
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
-from . import config, connect, connectors, db, portfolio, scheduler, updater
+from . import config, connect, db, portfolio, scheduler, updater
 from .agents.researchers import AGENTS, status as agent_status
 from .market import news, quotes
 from .forecast_api import router as forecast_router
@@ -34,6 +34,12 @@ async def lifespan(_app: FastAPI):
     if config.MODE != "demo":
         from .agents.researchers import SAMPLE_TITLES
         db.purge_sample_data(SAMPLE_TITLES)
+        try:
+            from . import alerts as _alerts, brief as _brief
+            _alerts.purge_demo()
+            _brief.purge_demo()
+        except Exception:
+            logging.getLogger(__name__).exception("could not purge sample alerts and briefs")
     if config.SCHEDULER_ENABLED:
         scheduler.start()
         runs = db.runs()

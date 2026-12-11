@@ -67,11 +67,13 @@ def test_empty_portfolio_headline():
 
 def test_generate_without_credentials_degrades(monkeypatch):
     _no_llm(monkeypatch)
+    monkeypatch.setattr(brief.advisor, "data_source_of", lambda accts: "live")  # demo data skips the narrative earlier
     doc = brief.generate()
     assert doc["narrative"] is None and "no Claude credentials" in doc["narrative_status"] and doc["id"]
 
 
 def test_generate_with_narrative_and_failure(monkeypatch):
+    monkeypatch.setattr(brief.advisor, "data_source_of", lambda accts: "live")
     monkeypatch.setattr(llm, "has_credentials", lambda: True)
     monkeypatch.setattr(llm, "research", lambda *a, **k: "A calm week.")
     assert brief.generate()["narrative"] == "A calm week."

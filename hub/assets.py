@@ -47,7 +47,7 @@ def _validate(d: dict, partial: bool = False) -> dict:
             v = float(d["value"])
         except (TypeError, ValueError):
             raise ValueError("value must be a number")
-        if v < 0 or v > 1e12:
+        if not 0 <= v <= 1e12:  # also rejects NaN
             raise ValueError("value must be a non-negative amount (liabilities are entered as the positive amount owed)")
         out["value"] = v
     for k, lo, hi in (("growth_pct", -50, 100), ("apr_pct", 0, 100), ("monthly_payment", 0, 1e9)):
@@ -64,9 +64,12 @@ def _validate(d: dict, partial: bool = False) -> dict:
             out[k] = v
     if "as_of" in d:
         try:
-            out["as_of"] = date.fromisoformat(str(d["as_of"])[:10]).isoformat()
+            as_of = date.fromisoformat(str(d["as_of"])[:10])
         except ValueError:
             raise ValueError("as_of must be YYYY-MM-DD")
+        if as_of < date(1970, 1, 1):
+            raise ValueError("as_of must be 1970-01-01 or later")
+        out["as_of"] = as_of.isoformat()
     if "notes" in d:
         out["notes"] = str(d["notes"] or "")[:500]
     return out
