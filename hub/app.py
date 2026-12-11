@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
-from . import config, connect, connectors, db, portfolio, scheduler, updater
+from . import config, connect, connectors, db, forecast, portfolio, scheduler, updater
 from .agents.researchers import AGENTS, status as agent_status
 from .market import news, quotes
 
@@ -27,15 +27,30 @@ async def lifespan(_app: FastAPI):
         from .agents.researchers import SAMPLE_TITLES
         db.purge_sample_data(SAMPLE_TITLES)
     if config.SCHEDULER_ENABLED:
-        scheduler.start()
         runs = db.runs()
 
-        def warm():
+        # Warm everything the first screen asks for, side by side, while the window is still opening:
+        # one Yahoo download for every quote, every news feed at once, and the accounts.
+        def warm_market():
+            quotes.prefetch()
+            quotes.history("SPY", "3mo")  # the Nexus ribbon that is always there
+
+        def warm_accounts():
             portfolio.snapshot()
+            market.join(timeout=30)
+            forecast.portfolio_forecast()  # pulls each holding's price history now, not when Forecast opens
+
+        def warm_agents():
+            market.join(timeout=30)  # agents read quotes and headlines: let the warm-up land first
             for key, agent in AGENTS.items():
                 if key not in runs:  # first launch: fill the research desk right away
                     agent.run()
-        threading.Thread(target=warm, daemon=True).start()
+
+        market = threading.Thread(target=warm_market, daemon=True)
+        for job in (market, threading.Thread(target=news.headlines, daemon=True),
+                    threading.Thread(target=warm_accounts, daemon=True), threading.Thread(target=warm_agents, daemon=True)):
+            job.start()
+        scheduler.start()
     yield
     scheduler.stop()
 
@@ -55,7 +70,12 @@ async def local_only(request: Request, call_next):
         return JSONResponse({"detail": "missing X-Hub header"}, status_code=403)
     response = await call_next(request)
     if request.url.path.startswith("/static/"):
-        response.headers["Cache-Control"] = "no-cache"  # always revalidate, so an update shows at once
+        if request.query_params.get("v"):
+            # index.html stamps scripts and styles with ?v=<hash of the web files>: a new stamp is a new
+            # URL, so the window can keep these without asking again until the next update
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache"  # always revalidate, so an update shows at once
     return response
 
 
@@ -74,7 +94,6 @@ def api_refresh():
     portfolio.refresh()
     quotes.quotes.cache_clear()
     news.headlines.cache_clear()
-    quotes.screener_rows.cache_clear()
     portfolio.snapshot()
     return {"ok": True}
 
@@ -157,6 +176,27 @@ def api_run_agent(agent: str):
 def api_pin(note_id: int, pinned: bool = True):
     db.set_pinned(note_id, pinned)
     return {"ok": True}
+
+
+# ---------- forecasts: the portfolio's future and the what-if bot ----------
+@app.get("/api/forecast")
+def api_forecast(monthly: float = 0.0, real: bool = False, start: float | None = None):
+    if not 0 <= monthly <= 1_000_000:
+        raise HTTPException(400, "monthly must be between 0 and 1,000,000")
+    return forecast.portfolio_forecast(monthly, real, start)
+
+
+class WhatIf(BaseModel):
+    question: str
+    real: bool = False
+
+
+@app.post("/api/forecast/whatif")
+def api_whatif(body: WhatIf):
+    try:
+        return forecast.whatif(body.question, body.real)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 # ---------- app updates from the project's GitHub branch ----------
@@ -308,7 +348,7 @@ app.mount("/static", StaticFiles(directory=WEB), name="static")
 
 def _asset_stamp() -> str:
     h = hashlib.sha1()
-    for p in sorted(WEB.glob("*.*")):
+    for p in sorted(WEB.rglob("*.*")):  # every web file, sub-folders too, since stamped files are cached for good
         h.update(f"{p.name}{p.stat().st_mtime_ns}{p.stat().st_size}".encode())
     return h.hexdigest()[:10]
 
@@ -325,7 +365,7 @@ def index():
 
 def main():
     import uvicorn
-    print(f"\n  Fermin Wealth Hub  ->  http://{config.HOST}:{config.PORT}\n")
+    print(f"\n  Ferminal  ->  http://{config.HOST}:{config.PORT}\n")
     uvicorn.run(app, host=config.HOST, port=config.PORT, log_level="warning")
 
 

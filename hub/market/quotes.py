@@ -2,9 +2,12 @@
 import hashlib
 import logging
 import math
+import json
+import threading
+import time
 from datetime import date, timedelta
 
-from .. import config
+from .. import config, db
 from .cache import ttl_cache
 
 log = logging.getLogger(__name__)
@@ -71,17 +74,27 @@ def _yf():
         return None
 
 
-@ttl_cache(60)
-def quotes(symbols: tuple[str, ...]) -> list[dict]:
+QUOTE_TTL = 60          # seconds a quote counts as fresh
+QUOTE_STALE = 15 * 60   # after that, serve the old quote at once and refresh it in the background
+_quote_store: dict[str, tuple[float, dict]] = {}
+_fetch_lock = threading.Lock()   # one Yahoo download at a time; its sqlite cache dislikes parallel calls
+_refreshing: set[str] = set()
+_refresh_guard = threading.Lock()
+
+
+def _download(symbols: list[str]) -> list[dict]:
     yf = _yf()
     if yf:
         try:
-            data = yf.download(list(symbols), period="5d", interval="1d", progress=False,
+            data = yf.download(symbols, period="5d", interval="1d", progress=False,
                                auto_adjust=False, group_by="ticker", threads=True)
             out = []
             for sym in symbols:
-                df = data[sym] if len(symbols) > 1 else data
-                closes = df["Close"].dropna()
+                try:
+                    df = data[sym] if len(symbols) > 1 else data
+                    closes = df["Close"].dropna()
+                except Exception:
+                    closes = []
                 if len(closes) < 2:
                     out.append(_demo_quote(sym))
                     continue
@@ -97,6 +110,102 @@ def quotes(symbols: tuple[str, ...]) -> list[dict]:
     return [_demo_quote(s) for s in symbols]
 
 
+DISK_KEY = "quotes_cache"
+DISK_MAX_AGE = 24 * 3600
+_loaded = False
+
+
+def _load_saved() -> None:
+    """First call after launch: last session's quotes go up at once, marked stale, so the tape fills
+    immediately and the fresh download replaces them a moment later."""
+    global _loaded
+    _loaded = True
+    if _yf() is None:
+        return
+    try:
+        saved = json.loads(db.get_meta(DISK_KEY) or "{}")
+    except Exception:
+        return
+    if time.time() - saved.get("t", 0) > DISK_MAX_AGE:
+        return
+    shown_as = time.time() - QUOTE_TTL  # just past fresh: served now, refreshed in the background
+    for sym, row in saved.get("rows", {}).items():
+        _quote_store.setdefault(sym, (shown_as, row))
+
+
+def _save() -> None:
+    rows = {s: r for s, (_, r) in _quote_store.items() if r.get("source") == "yfinance"}
+    if rows:
+        try:
+            db.set_meta(DISK_KEY, json.dumps({"t": time.time(), "rows": rows}))
+        except Exception:
+            pass
+
+
+def _fetch(symbols: list[str]) -> None:
+    """Download quotes for these symbols in one batch and store them. Callers hold _fetch_lock."""
+    now = time.time()
+    for row in _download(symbols):
+        _quote_store[row["symbol"]] = (now, row)
+    _save()
+
+
+def _refresh_in_background(symbols: list[str]) -> None:
+    with _refresh_guard:
+        todo = [s for s in symbols if s not in _refreshing]
+        _refreshing.update(todo)
+    if not todo:
+        return
+
+    def run():
+        try:
+            with _fetch_lock:
+                _fetch(todo)
+        except Exception:
+            log.exception("background quote refresh failed")
+        finally:
+            with _refresh_guard:
+                _refreshing.difference_update(todo)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def quotes(symbols: tuple[str, ...]) -> list[dict]:
+    """Latest quote per symbol. Quotes are cached per symbol, so the tape, the watchlist, the screener
+    and the heatmap share one download instead of each fetching its own."""
+    if not _loaded:
+        _load_saved()
+    now = time.time()
+    age = {s: now - _quote_store[s][0] if s in _quote_store else None for s in symbols}
+    missing = [s for s, a in age.items() if a is None or a >= QUOTE_TTL + QUOTE_STALE]
+    stale = [s for s, a in age.items() if a is not None and QUOTE_TTL <= a < QUOTE_TTL + QUOTE_STALE]
+    if missing:
+        with _fetch_lock:  # if another request is already downloading these, wait for it instead
+            now = time.time()
+            still = [s for s in missing if s not in _quote_store or now - _quote_store[s][0] >= QUOTE_TTL + QUOTE_STALE]
+            if still:
+                _fetch(still)
+    if stale:
+        _refresh_in_background(stale)
+    return [dict(_quote_store[s][1]) for s in symbols]
+
+
+def _quotes_clear() -> None:
+    _quote_store.clear()
+
+
+quotes.cache_clear = _quotes_clear
+
+
+def all_symbols() -> list[str]:
+    """Every symbol a screen asks for on open: indices, the watchlist and the screener universe."""
+    return list(dict.fromkeys([s for s, _ in INDICES] + list(config.WATCHLIST) + UNIVERSE))
+
+
+def prefetch() -> None:
+    """Warm every quote in one Yahoo download, so the first screens open without waiting on it."""
+    quotes(tuple(all_symbols()))
+
+
 def indices() -> list[dict]:
     q = quotes(tuple(s for s, _ in INDICES))
     names = dict(INDICES)
@@ -105,18 +214,22 @@ def indices() -> list[dict]:
     return q
 
 
-@ttl_cache(300)
+@ttl_cache(300, stale=6 * 3600)
 def history(symbol: str, period: str = "6mo") -> list[dict]:
     yf = _yf()
     if yf:
         try:
             df = yf.Ticker(symbol).history(period=period, interval="1d")
             if not df.empty:
-                return [{"date": i.strftime("%Y-%m-%d"), "close": round(float(r["Close"]), 2),
+                return [{"date": i.strftime("%Y-%m-%d"), "close": round(float(r["Close"]), 2 if float(r["Close"]) >= 10 else 5),
                          "volume": int(r["Volume"])} for i, r in df.iterrows()]
         except Exception as exc:
             log.warning("history failed for %s: %s", symbol, exc)
-    days = {"1mo": 22, "3mo": 64, "6mo": 126, "1y": 252, "5y": 1260}.get(period, 126)
+    return _demo_history(symbol, period)
+
+
+def _demo_history(symbol: str, period: str) -> list[dict]:
+    days = {"1mo": 22, "3mo": 64, "6mo": 126, "1y": 252, "5y": 1260, "10y": 2520, "max": 2520}.get(period, 126)
     base, s = _demo_quote(symbol)["price"], _seed(symbol)
     today = date.today()
     return [{"date": (today - timedelta(days=int((days - i) * 1.45))).isoformat(),
@@ -124,7 +237,6 @@ def history(symbol: str, period: str = "6mo") -> list[dict]:
              "volume": int(1e6 * (1 + abs(math.sin(i)))) } for i in range(days)]
 
 
-@ttl_cache(300)
 def screener_rows() -> list[dict]:
     rows = quotes(tuple(UNIVERSE))
     for r in rows:

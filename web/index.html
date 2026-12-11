@@ -3,52 +3,51 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fermin Terminal</title>
-<link rel="stylesheet" href="/static/styles.css">
+<meta name="color-scheme" content="dark">
+<title>Ferminal</title>
+<link rel="stylesheet" href="/static/ferminal.css">
 <link rel="icon" href="/static/icon.png">
 </head>
 <body>
-<canvas id="world-bg" class="world"></canvas>
-<canvas id="world-fx" class="world fx"></canvas>
+<canvas id="world-bg" class="world" aria-hidden="true"></canvas>
+<canvas id="world-fx" class="world fx" aria-label="The tree of your finances. Drag or use the arrow keys to turn it, click a light to open it."></canvas>
 <div class="app">
-<header class="topbar">
-  <div class="brand"><span class="mark">F</span> FERMIN<span class="dim">//</span>TERMINAL</div>
-  <form id="cmd" class="cmd" autocomplete="off">
-    <span class="prompt">&gt;</span>
-    <input id="cmd-input" placeholder="Ticker or command (NVDA, NEWS, SCREEN…)  press / to focus" spellcheck="false">
-    <kbd>GO</kbd>
-  </form>
-  <button id="update-btn" class="update hidden" title="">Update ready</button>
-  <div class="clock"><span id="mkt-status" class="pill">—</span><span id="clock">--:--:--</span><span class="dim">ET</span></div>
-</header>
-<div class="tape"><div id="tape" class="tape-inner"></div></div>
-
-<div class="shell">
-  <nav class="rail" id="rail" aria-label="Screens">
-    <i class="glider" aria-hidden="true"></i>
-    <a href="#nexus" data-view="nexus" class="active"><b>1</b><span>Nexus</span></a>
-    <a href="#overview" data-view="overview"><b>2</b><span>Overview</span></a>
-    <a href="#portfolio" data-view="portfolio"><b>3</b><span>Portfolio</span></a>
-    <a href="#markets" data-view="markets"><b>4</b><span>Markets</span></a>
-    <a href="#screener" data-view="screener"><b>5</b><span>Screener</span></a>
-    <a href="#news" data-view="news"><b>6</b><span>Newswire</span></a>
-    <a href="#research" data-view="research"><b>7</b><span>Research Desk</span></a>
-    <a href="#cashflow" data-view="cashflow"><b>8</b><span>Cash Flow</span></a>
-    <a href="#settings" data-view="settings"><b>9</b><span>Connect accounts</span></a>
-    <div class="rail-foot">
-      <button id="refresh" class="ghost"><span aria-hidden="true">↻</span> <span class="lbl">Refresh</span></button>
-      <div id="mode" class="dim small"></div>
-      <div id="version" class="dim small"></div>
+  <header class="top">
+    <a class="mark" href="#nexus" data-view="nexus" aria-label="Ferminal, back to the beginning">Ferminal</a>
+    <form id="cmd" class="cmd" autocomplete="off" role="search">
+      <input id="cmd-input" spellcheck="false" aria-label="A ticker, a command, or a what-if question">
+    </form>
+    <div class="status">
+      <button id="update-btn" class="btn update hidden" type="button"></button>
+      <span id="session" class="session"></span>
+      <span id="clock" class="clock num"></span>
+      <button id="refresh" class="btn text" type="button">Refresh</button>
+      <a class="btn text acct-link" href="#accounts" data-view="accounts">Accounts</a>
     </div>
+  </header>
+
+  <main id="view" class="canvas" tabindex="-1"></main>
+
+  <!-- the reel: the journey's six chapters in order. Digit keys 1 to 6 jump; [ and ] step. -->
+  <nav class="reel" id="reel" aria-label="Chapters">
+    <a href="#nexus" data-view="nexus"><span class="rn">I</span><span class="rl">Now</span></a>
+    <a href="#holdings" data-view="holdings"><span class="rn">II</span><span class="rl">Holdings</span></a>
+    <a href="#cash" data-view="cash"><span class="rn">III</span><span class="rl">Cash</span></a>
+    <a href="#future" data-view="future"><span class="rn">IV</span><span class="rl">Future</span></a>
+    <a href="#markets" data-view="markets"><span class="rn">V</span><span class="rl">Markets</span></a>
+    <a href="#research" data-view="research"><span class="rn">VI</span><span class="rl">Research</span></a>
+    <i class="bead" aria-hidden="true"></i>
   </nav>
-  <main id="view" class="live"></main>
 </div>
 
-</div>
-<div id="drawer" class="drawer hidden">
-  <div class="drawer-head"><div id="drawer-title"></div><button class="ghost" id="drawer-close" aria-label="Close">✕</button></div>
+<div class="gate" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div id="cut" class="cut" aria-hidden="true"></div>
+<div id="scrim" class="scrim hidden"></div>
+<aside id="drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+  <div class="drawer-head"><div id="drawer-title"></div><button class="icon-btn" id="drawer-close" type="button" aria-label="Close"><span aria-hidden="true">&#215;</span></button></div>
   <div id="drawer-body"></div>
-</div>
+</aside>
+
 <script src="/static/charts.js"></script>
 <script src="/static/world.js"></script>
 <script src="/static/app.js"></script>

@@ -11,8 +11,15 @@ log = logging.getLogger(__name__)
 HOUSE_RULES = (
     "You are part of a private research desk for one individual investor. Use web search for anything "
     "time-sensitive and name your sources inline. Be concrete and skeptical; flag risks plainly. "
-    "This is research, not personalized financial advice, and you never place trades. "
-    "Format: 3-5 sections, each starting with '## ' and a short title, then 4-8 lines of markdown. "
+    "This is research, not personalized financial advice, and you never place trades.\n"
+    "How to write: open each section with the finding itself. Back claims with a figure, ticker, date, price "
+    "or named source instead of an adjective; if a number you need isn't available, say so rather than estimate "
+    "it silently. Section titles name the content (\"NVDA at 18% of the portfolio\", not \"Why this matters\"). "
+    "Plain words: no delve, landscape, navigate, robust, pivotal or game-changer, and no "
+    "\"it's worth noting\". No \"it's not X, it's Y\" contrasts, no strings of three adjectives, no em dashes, "
+    "no closing summary or moral; end each section on its most concrete point.\n"
+    "Format: 2-5 sections, each starting with '## ' and its title, then as many markdown lines as it needs "
+    "(usually 2-10; sections don't have to match in length). "
     "Put tags on the last line of each section as 'Tags: tag1, tag2'."
 )
 
@@ -66,8 +73,8 @@ class Agent:
 
 class InvestingAgent(Agent):
     key = "investing"
-    label = "Long-Term Investing Desk"
-    description = "Durable ideas, rebalancing flags and thesis checks against your portfolio."
+    label = "Investing"
+    description = "Three-to-ten-year ideas with what would break them, plus concentration and rebalancing checks on your portfolio."
 
     def prompt(self) -> str:
         return (f"Today is {date.today():%B %d, %Y}. My portfolio: {_portfolio_context() or 'no accounts connected yet'}\n"
@@ -90,8 +97,8 @@ class InvestingAgent(Agent):
 
 class HustleAgent(Agent):
     key = "hustle"
-    label = "Side-Income Scout"
-    description = "Practical ways to earn extra money: bonuses, gigs, small online businesses."
+    label = "Side income"
+    description = "Four ways to earn extra money this month, each with its dollar upside, time cost and catch."
 
     def prompt(self) -> str:
         return (f"Today is {date.today():%B %d, %Y}. Find 4 current, legitimate ways for one person in the "
@@ -117,8 +124,8 @@ class HustleAgent(Agent):
 
 class MarketBriefAgent(Agent):
     key = "brief"
-    label = "Market Briefing"
-    description = "What moved, why it matters, and what to watch next."
+    label = "Market brief"
+    description = "What drove the indexes today, news touching your watchlist, and this week's earnings, Fed and data dates."
 
     def prompt(self) -> str:
         idx = ", ".join(f"{q['name']} {q['change_pct']:+.2f}%" for q in quotes.indices())
@@ -130,8 +137,8 @@ class MarketBriefAgent(Agent):
 
     def demo_notes(self):
         return [
-            ("Tape: tech leads, yields ease", "Growth outperformed as the 10-year yield slipped. Semis did "
-             "the heavy lifting; defensives lagged.\nTags: macro, tech"),
+            ("Tape: tech leads, yields ease", "Growth outperformed as the 10-year yield slipped. Semiconductors "
+             "led the gain; defensives lagged.\nTags: macro, tech"),
             ("Watch this week", "CPI on Wednesday, FOMC minutes Thursday, and a cluster of software "
              "earnings after the close Thursday.\nTags: calendar"),
         ]

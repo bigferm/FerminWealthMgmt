@@ -91,5 +91,5 @@ def test_csv_import(tmp_path, monkeypatch):
 def test_dashboard_served():
     with client() as c:
         r = c.get("/")
-        assert r.status_code == 200 and "FERMIN" in r.text
+        assert r.status_code == 200 and "Ferminal" in r.text
         assert c.get("/static/app.js").status_code == 200
