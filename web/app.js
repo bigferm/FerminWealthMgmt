@@ -1,12 +1,17 @@
 // Fermin Terminal front end. Plain JS, no build step.
 const $ = (s, r = document) => r.querySelector(s);
+// Reads give up after 20s (45s for market and forecast calls, whose first cold fetch can be slow), so a stuck data source
+// shows an error with Retry instead of a blank screen. After 6s a visible "still working" hint appears.
+const SLOW_PATH = /^\/api\/(market|forecast)\//, SLOW_HINT_MS = 6000;
+let hinted = 0;
 const api = async (path, opts = {}) => {
-  // reads give up after 20s so a slow data source shows an error with Retry instead of a blank screen
-  const ctl = !opts.method ? new AbortController() : null, timer = ctl && setTimeout(() => ctl.abort(), 20000);
+  const isRead = !opts.method, ctl = isRead ? new AbortController() : null;
+  const timer = ctl && setTimeout(() => ctl.abort(), SLOW_PATH.test(path) ? 45000 : 20000);
+  let hint = isRead && setTimeout(() => { hint = "on"; hinted++; toast("Still working. Market data can take up to 45 seconds the first time.", true); }, SLOW_HINT_MS);
   let r;
   try { r = await fetch(path, { ...opts, signal: ctl?.signal, headers: { "X-Hub": "1", ...(opts.headers || {}) } }); }
   catch (e) { throw new Error(e.name === "AbortError" ? "the data source took too long to answer" : "the hub isn't answering"); }
-  finally { clearTimeout(timer); }
+  finally { clearTimeout(timer); clearTimeout(hint); if (hint === "on" && !--hinted) toast(""); }
   if (!r.ok) { let m = `${r.status}`; try { m = (await r.json()).detail || m; } catch (_) {} throw new Error(m); }
   return r.json();
 };
@@ -26,6 +31,33 @@ const vhead = (title, sub = "") => `<header class="vh"><span class="vh-n num">${
 const AGENT_COLORS = { investing: "#5aa9ff", hustle: "#2bd486", brief: "#ffb224" };
 
 const state = { view: "nexus", summary: null, researchFilter: "", screener: { sort: "change_pct", desc: true } };
+
+// ---------- shared UI helpers: toast, announcements, skeletons, empty and error states ----------
+let toastTimer;
+function toast(text, sticky) {
+  const t = $("#toast"); if (!t) return;
+  clearTimeout(toastTimer);
+  t.textContent = text; t.classList.toggle("show", !!text);
+  if (text && !sticky) toastTimer = setTimeout(() => t.classList.remove("show"), 4500);
+}
+const announce = text => { const el = $("#sr-status"); if (el) { el.textContent = ""; setTimeout(() => el.textContent = text, 50); } };
+const skel = (n = 3, big = false) => `<div class="fx-load" role="status" aria-busy="true"><span class="sr">Loading</span>${big ? '<div class="skel big"></div>' : ""}${Array.from({ length: n }, (_, i) => `<div class="skel line ${i % 3 === 2 ? "short" : i % 3 === 1 ? "mid" : ""}"></div>`).join("")}</div>`;
+const skelPanels = n => `<div class="grid g-3" role="status" aria-busy="true"><span class="sr">Loading</span>${Array.from({ length: n }, () => `<div class="panel skel-panel"><div class="skel line short"></div><div class="skel big"></div><div class="skel line"></div><div class="skel line mid"></div></div>`).join("")}</div>
+  <div class="panel skel-panel"><div class="skel line short"></div><div class="skel chart"></div></div>`;
+const friendly = e => {
+  const m = String(e?.message || e || "");
+  if (/too long/.test(m)) return "The data source is slow to answer right now.";
+  if (/isn't answering/.test(m)) return "The Fermin hub isn't responding. Check that the app is still running.";
+  return m ? m.charAt(0).toUpperCase() + m.slice(1) + (/[.!?]$/.test(m) ? "" : ".") : "Something went wrong.";
+};
+// Empty state: say what is missing, then offer the next step
+const emptyBlock = (title, text, cta = "") => `<div class="empty"><p><b>${esc(title)}</b></p>${text ? `<p class="dim">${text}</p>` : ""}${cta}</div>`;
+const isDemo = s => !!s && s.accounts.length > 0 && s.accounts.every(a => a.source === "demo");
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} },
+};
+const WELCOME_KEY = "fermin.welcome";
 
 // ---------- chrome: clock, tape, nav, command bar ----------
 function tickClock() {
@@ -112,8 +144,8 @@ async function openQuote(sym) {
       <div class="sub ${cls(q.change_pct)}">${q.change >= 0 ? "+" : ""}${q.change.toFixed(2)} (${pct(q.change_pct)}) <span class="dim">· vol ${q.volume.toLocaleString()} · ${esc(q.source)}</span></div></div>
       <div style="margin:14px 0 6px" class="seg" id="periods">${["1mo", "3mo", "6mo", "1y", "5y"].map(p => `<button data-p="${p}" class="${p === "6mo" ? "on" : ""}">${p.toUpperCase()}</button>`).join("")}</div>
       <div id="q-chart"></div>
-      <div class="panel" style="margin-top:14px"><div class="panel-h">Forecast <span class="dim small">next 30 to 180 days</span></div><div id="q-fc"></div></div>
-      ${s ? `<div class="panel" style="margin-top:14px"><div class="panel-h">Your position</div>
+      <div class="panel" style="margin-top:14px"><h2 class="panel-h">Forecast <span class="dim small">next 30 to 180 days</span></h2><div id="q-fc"></div></div>
+      ${s ? `<div class="panel" style="margin-top:14px"><h2 class="panel-h">Your position</h2>
         <div class="list-row"><span class="dim">Shares</span><span class="num">${s.quantity.toLocaleString()}</span></div>
         <div class="list-row"><span class="dim">Market value</span><span class="num">${usd(s.value, 2)}</span></div>
         <div class="list-row"><span class="dim">Total gain</span><span class="num ${cls(s.gain)}">${usd(s.gain, 2)} (${pct(s.gain_pct)})</span></div>
@@ -149,9 +181,9 @@ views.overview = async () => {
     v.innerHTML = `${vhead("Overview", `${new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}`)}
       ${emptyAccounts("your net worth")}
       <div class="grid g-3" style="margin-top:14px">
-        <div class="panel"><div class="panel-h">Markets</div>${idx.map(q => `<div class="list-row"><span>${esc(q.name)}</span><span class="num">${q.price.toLocaleString()} <span class="${cls(q.change_pct)}">${pct(q.change_pct)}</span></span></div>`).join("")}</div>
-        <div class="panel"><div class="panel-h">Research desk <a class="amber small" href="#research">Open</a></div>${res.notes.length ? res.notes.map(n => `<div class="list-row" style="display:block"><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}</div>`).join("") : '<div class="empty">No research yet. See the Research Desk to turn it on.</div>'}</div>
-        <div class="panel"><div class="panel-h">Headlines <a class="amber small" href="#news">Open</a></div>${newsItems.map(n => `<div class="list-row" style="display:block"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="dim small">${esc(n.source)}</div></div>`).join("")}</div>
+        <div class="panel"><h2 class="panel-h">Markets</h2>${idx.map(q => `<div class="list-row"><span>${esc(q.name)}</span><span class="num">${q.price.toLocaleString()} <span class="${cls(q.change_pct)}">${pct(q.change_pct)}</span></span></div>`).join("")}</div>
+        <div class="panel"><h2 class="panel-h">Research desk <a class="amber small" href="#research">Open</a></h2>${res.notes.length ? res.notes.map(n => `<div class="list-row" style="display:block"><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}</div>`).join("") : '<div class="empty">No research yet. See the Research Desk to turn it on.</div>'}</div>
+        <div class="panel"><h2 class="panel-h">Headlines <a class="amber small" href="#news">Open</a></h2>${newsItems.map(n => `<div class="list-row" style="display:block"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="dim small">${esc(n.source)}</div></div>`).join("")}</div>
       </div>`;
     return;
   }
@@ -166,15 +198,15 @@ views.overview = async () => {
     </div>
     <div class="grid g-3 teasers" id="teasers" style="margin-top:14px"></div>
     <div class="grid g-21" style="margin-top:14px">
-      <div class="panel"><div class="panel-h">Net worth history <span class="dim small">snapshots every 6h</span></div><div id="nw-chart"></div></div>
-      <div class="panel"><div class="panel-h">Allocation</div><div style="display:flex;gap:16px;align-items:center"><div id="alloc"></div><div class="legend" id="alloc-legend" style="flex:1"></div></div></div>
+      <div class="panel"><h2 class="panel-h">Net worth history <span class="dim small">snapshots every 6h</span></h2><div id="nw-chart"></div></div>
+      <div class="panel"><h2 class="panel-h">Allocation</h2><div style="display:flex;gap:16px;align-items:center"><div id="alloc"></div><div class="legend" id="alloc-legend" style="flex:1"></div></div></div>
     </div>
     <div class="grid g-3" style="margin-top:14px">
-      <div class="panel"><div class="panel-h">Markets</div>${idx.map(q => `<div class="list-row"><span>${esc(q.name)}</span><span class="num">${q.price.toLocaleString()} <span class="${cls(q.change_pct)}">${pct(q.change_pct)}</span></span></div>`).join("")}</div>
-      <div class="panel"><div class="panel-h">Research desk <a class="amber small" href="#research">Open →</a></div>${res.notes.length ? res.notes.map(n => `<div class="list-row" style="display:block"><div><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}</div></div>`).join("") : '<div class="empty">Agents are warming up…</div>'}</div>
-      <div class="panel"><div class="panel-h">Headlines <a class="amber small" href="#news">Open →</a></div>${newsItems.map(n => `<div class="list-row" style="display:block"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="dim small">${esc(n.source)}</div></div>`).join("")}</div>
+      <div class="panel"><h2 class="panel-h">Markets</h2>${idx.map(q => `<div class="list-row"><span>${esc(q.name)}</span><span class="num">${q.price.toLocaleString()} <span class="${cls(q.change_pct)}">${pct(q.change_pct)}</span></span></div>`).join("")}</div>
+      <div class="panel"><h2 class="panel-h">Research desk <a class="amber small" href="#research">Open →</a></h2>${res.notes.length ? res.notes.map(n => `<div class="list-row" style="display:block"><div><span class="tag" style="color:${AGENT_COLORS[n.agent]}">${esc(n.agent)}</span>${esc(n.title)}</div></div>`).join("") : '<div class="empty">Agents are warming up…</div>'}</div>
+      <div class="panel"><h2 class="panel-h">Headlines <a class="amber small" href="#news">Open →</a></h2>${newsItems.map(n => `<div class="list-row" style="display:block"><a href="${esc(n.link)}" target="_blank" rel="noopener">${esc(n.title)}</a><div class="dim small">${esc(n.source)}</div></div>`).join("")}</div>
     </div>
-    <div class="panel" style="margin-top:14px"><div class="panel-h">Top holdings</div>${holdingsTable(s.top_holdings.slice(0, 8))}</div>`;
+    <div class="panel" style="margin-top:14px"><h2 class="panel-h">Top holdings</h2>${holdingsTable(s.top_holdings.slice(0, 8))}</div>`;
   const pts = hist.length > 1 ? hist.map(h => ({ x: h.taken_at.slice(0, 10), y: h.net_worth })) : [{ x: "start", y: s.net_worth }, { x: "now", y: s.net_worth }];
   Charts.line($("#nw-chart"), pts, { height: 230, yFormat: v => "$" + (v / 1000).toFixed(0) + "k", color: "#ffb224" });
   drawAllocation(s);
@@ -204,11 +236,11 @@ views.portfolio = async () => {
     ${vhead("Portfolio", `every account, one view`)}
     <div class="grid g-4">${s.institutions.map(i => `<div class="panel kpi"><div class="label">${esc(i.name)}</div><div class="value num ${i.balance < 0 ? "down" : ""}" data-count="${i.balance}">${usd(i.balance)}</div></div>`).join("")}</div>
     <div class="grid g-21" style="margin-top:14px">
-      <div class="panel"><div class="panel-h">All holdings (combined)</div>${holdingsTable(s.top_holdings)}</div>
-      <div class="panel"><div class="panel-h">Allocation</div><div id="alloc" style="display:grid;place-items:center"></div><div class="legend" id="alloc-legend" style="margin-top:12px"></div></div>
+      <div class="panel"><h2 class="panel-h">All holdings (combined)</h2>${holdingsTable(s.top_holdings)}</div>
+      <div class="panel"><h2 class="panel-h">Allocation</h2><div id="alloc" style="display:grid;place-items:center"></div><div class="legend" id="alloc-legend" style="margin-top:12px"></div></div>
     </div>
     ${Object.entries(groups).map(([inst, accts]) => `
-      <div class="panel" style="margin-top:14px"><div class="panel-h">${esc(inst)}</div>
+      <div class="panel" style="margin-top:14px"><h2 class="panel-h">${esc(inst)}</h2>
       ${accts.map(a => `<div style="margin-bottom:10px"><div class="list-row"><span><b>${esc(a.name)}</b> <span class="tag">${esc(a.type)}</span><span class="tag">${esc(a.source)}</span></span><span class="num ${a.balance < 0 ? "down" : ""}">${usd(a.balance, 2)}</span></div>
       ${a.holdings.length ? `<table><tbody>${a.holdings.map(h => `<tr class="click" data-sym="${esc(h.symbol)}"><td class="sym">${esc(h.symbol)}</td><td class="dim">${esc(h.name)}</td><td class="r num">${h.quantity}</td><td class="r num">${usd(h.value, 2)}</td><td class="r num ${cls(h.gain)}">${pct(h.gain_pct)}</td></tr>`).join("")}
       ${a.cash ? `<tr><td class="sym" style="color:var(--dim)">CASH</td><td class="dim">Sweep / buying power</td><td></td><td class="r num">${usd(a.cash, 2)}</td><td></td></tr>` : ""}</tbody></table>` : ""}</div>`).join("")}</div>`).join("")}`;
@@ -222,10 +254,10 @@ views.markets = async () => {
     ${vhead("Markets", `${esc(idx[0]?.source || "")}`)}
     <div class="grid g-4">${idx.slice(0, 8).map(q => `<div class="panel kpi click" data-sym="${esc(q.symbol)}" style="cursor:pointer"><div class="label">${esc(q.name)}</div><div class="value num" style="font-size:20px">${q.price.toLocaleString()}</div><div class="sub ${cls(q.change_pct)}">${pct(q.change_pct)}</div></div>`).join("")}</div>
     <div class="grid g-21" style="margin-top:14px">
-      <div class="panel"><div class="panel-h">Sector heatmap <span class="dim small">large caps, day change</span></div><div class="heat">
+      <div class="panel"><h2 class="panel-h">Sector heatmap <span class="dim small">large caps, day change</span></h2><div class="heat">
         ${heat.map(g => `<div class="heat-sector"><div class="name">${esc(g.sector)}</div><div class="heat-cells">${g.tickers.map(t => `<div data-sym="${esc(t.symbol)}" style="background:${heatColor(t.change_pct)}">${esc(t.symbol)}<small>${pct(t.change_pct)}</small></div>`).join("")}</div></div>`).join("")}
       </div></div>
-      <div class="panel"><div class="panel-h">Watchlist</div><table><tbody>${wl.map(q => `<tr class="click" data-sym="${esc(q.symbol)}"><td class="sym">${esc(q.symbol)}</td><td class="r num">${q.price.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td class="r num ${cls(q.change_pct)}">${pct(q.change_pct)}</td></tr>`).join("")}</tbody></table>
+      <div class="panel"><h2 class="panel-h">Watchlist</h2><table><tbody>${wl.map(q => `<tr class="click" data-sym="${esc(q.symbol)}"><td class="sym">${esc(q.symbol)}</td><td class="r num">${q.price.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td><td class="r num ${cls(q.change_pct)}">${pct(q.change_pct)}</td></tr>`).join("")}</tbody></table>
       <div class="dim small" style="margin-top:8px">Edit WATCHLIST in .env</div></div>
     </div>`;
 };
@@ -286,7 +318,7 @@ views.research = async () => {
       <div class="code">ant auth login</div>
       <p class="dim small">Or put <span class="num">ANTHROPIC_API_KEY=…</span> in the hub's <span class="num">.env</span> file.</p></div>` : ""}
     <div class="grid g-3">${res.agents.map(a => `<div class="panel agent-card">
-      <div class="panel-h" style="margin:0"><span style="color:${AGENT_COLORS[a.key]}">● ${esc(a.label)}</span><button class="ghost small" data-run="${a.key}" ${setup ? 'disabled title="Sign in to Claude first"' : ""}>Run now</button></div>
+      <h2 class="panel-h" style="margin:0"><span style="color:${AGENT_COLORS[a.key]}">● ${esc(a.label)}</span><button class="ghost small" data-run="${a.key}" ${setup ? 'disabled title="Sign in to Claude first"' : ""}>Run now</button></h2>
       <div class="dim">${esc(a.description)}</div>
       <div class="status"><span class="${a.status === "ok" ? "up" : a.status === "error" ? "down" : "dim"}">${esc(a.status)}</span> <span class="dim">· ${every(a.interval_min)}${a.last_run ? " · last " + ago(Date.parse(a.last_run)) + " ago" : ""}</span></div>
       ${setup ? "" : `<div class="dim small">${esc(a.message)}</div>`}</div>`).join("")}</div>
@@ -320,10 +352,10 @@ views.cashflow = async () => {
       <div class="panel kpi"><div class="label">Net</div><div class="value num ${cls(s.cashflow.net)}">${usd(s.cashflow.net)}</div><div class="sub dim">savings rate ${s.cashflow.in ? ((s.cashflow.net / s.cashflow.in) * 100).toFixed(0) : 0}%</div></div>
     </div>
     <div class="grid g-21" style="margin-top:14px">
-      <div class="panel"><div class="panel-h">Daily spend</div><div id="spend"></div></div>
-      <div class="panel"><div class="panel-h">By category</div>${cats.map(c => `<div class="list-row"><span>${esc(c.name)}</span><span class="num">${usd(c.amount, 2)}</span></div><div class="bar" style="margin:-4px 0 6px"><i style="width:${(c.amount / cats[0].amount) * 100}%"></i></div>`).join("")}</div>
+      <div class="panel"><h2 class="panel-h">Daily spend</h2><div id="spend"></div></div>
+      <div class="panel"><h2 class="panel-h">By category</h2>${cats.map(c => `<div class="list-row"><span>${esc(c.name)}</span><span class="num">${usd(c.amount, 2)}</span></div><div class="bar" style="margin:-4px 0 6px"><i style="width:${(c.amount / cats[0].amount) * 100}%"></i></div>`).join("")}</div>
     </div>
-    <div class="panel" style="margin-top:14px"><div class="panel-h">Transactions</div><table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Account</th><th class="r">Amount</th></tr></thead><tbody>
+    <div class="panel" style="margin-top:14px"><h2 class="panel-h">Transactions</h2><table><thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Account</th><th class="r">Amount</th></tr></thead><tbody>
       ${s.transactions.map(t => `<tr><td class="num dim">${esc(t.date)}</td><td>${esc(t.description)}</td><td><span class="tag">${esc(t.category)}</span></td><td class="dim small">${esc(t.account_id)}</td><td class="r num ${cls(t.amount)}">${usd(t.amount, 2)}</td></tr>`).join("")}</tbody></table></div>`;
   Charts.bars($("#spend"), days.map(d => ({ label: d.slice(8), value: byDay[d] })), { height: 200 });
 };

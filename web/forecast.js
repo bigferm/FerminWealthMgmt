@@ -174,14 +174,14 @@ const FC = (() => {
             <button type="button" id="fx-inf" class="fx-switch ${F.real ? "on" : ""}" role="switch" aria-checked="${F.real}" aria-labelledby="fx-inf-l"><i></i><span>Today's dollars</span></button></div>
         </div>
         <div class="grid g-21" style="margin-top:14px">
-          <div class="panel"><div class="panel-h">Portfolio outlook <span class="dim small" id="fx-src"></span></div><div id="fx-fan"></div></div>
-          <div class="panel"><div class="panel-h">Will you hit your goal?</div><div id="fx-goal"></div></div>
+          <div class="panel"><h2 class="panel-h">Portfolio outlook <span class="dim small" id="fx-src"></span></h2><div id="fx-fan"></div></div>
+          <div class="panel"><h2 class="panel-h">Will you hit your goal?</h2><div id="fx-goal"></div></div>
         </div>
-        <div class="panel" style="margin-top:14px"><div class="panel-h">Stress tests <span class="dim small">what a bad year would do to what you hold today</span></div><div id="fx-stress"></div></div>
-        <div class="panel" style="margin-top:14px"><div class="panel-h">Risk <span class="dim small" id="fx-risk-src"></span></div><div id="fx-risk"></div></div>
+        <div class="panel" style="margin-top:14px"><h2 class="panel-h">Stress tests <span class="dim small">what a bad year would do to what you hold today</span></h2><div id="fx-stress"></div></div>
+        <div class="panel" style="margin-top:14px"><h2 class="panel-h">Risk <span class="dim small" id="fx-risk-src"></span></h2><div id="fx-risk"></div></div>
         <div class="grid g-2" style="margin-top:14px">
-          <div class="panel"><div class="panel-h">Cash, next 90 days</div><div id="fx-cash"></div></div>
-          <div class="panel"><div class="panel-h">Net worth trajectory</div><div id="fx-nw"></div></div>
+          <div class="panel"><h2 class="panel-h">Cash, next 90 days</h2><div id="fx-cash"></div></div>
+          <div class="panel"><h2 class="panel-h">Net worth trajectory</h2><div id="fx-nw"></div></div>
         </div>
         <p class="fx-disc fx-foot">${esc(FC.NOTE)} Past volatility does not repeat on schedule.</p>`;
       const el = id => $("#" + id, v);

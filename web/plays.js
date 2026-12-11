@@ -21,14 +21,14 @@
       v.innerHTML = `
         ${vhead("Money Plays", "ranked ways to earn, save and keep more, sized to your real numbers")}
         <div class="grid g-21">
-          <div class="panel"><div class="panel-h">Wealth Score</div><div id="mp-score"></div></div>
-          <div class="panel"><div class="panel-h">This month's plan</div><div id="mp-plan"></div></div>
+          <div class="panel"><h2 class="panel-h">Wealth Score</h2><div id="mp-score"></div></div>
+          <div class="panel"><h2 class="panel-h">This month's plan</h2><div id="mp-plan"></div></div>
         </div>
         <div class="mp-cols">
-          <div class="panel"><div class="panel-h">Ranked plays <span class="dim small" id="mp-total"></span></div><div id="mp-missing"></div><div class="chips" id="mp-chips" role="group" aria-label="Filter by category"></div><div id="mp-plays"></div></div>
-          <aside class="panel mp-side"><div class="panel-h">Next best dollar</div><div id="mp-wf"></div></aside>
+          <div class="panel"><h2 class="panel-h">Ranked plays <span class="dim small" id="mp-total"></span></h2><div id="mp-missing"></div><div class="chips" id="mp-chips" role="group" aria-label="Filter by category"></div><div id="mp-plays"></div></div>
+          <aside class="panel mp-side"><h2 class="panel-h">Next best dollar</h2><div id="mp-wf"></div></aside>
         </div>
-        <div class="panel" style="margin-top:14px" id="mp-profile-panel"><div class="panel-h">Your profile <span class="dim small">the more you tell it, the sharper the plays</span></div><div id="mp-profile"></div></div>
+        <div class="panel" style="margin-top:14px" id="mp-profile-panel"><h2 class="panel-h">Your profile <span class="dim small">the more you tell it, the sharper the plays</span></h2><div id="mp-profile"></div></div>
         <p class="fx-disc fx-foot" id="mp-disc"></p>`;
       const el = id => $("#" + id, v);
       const b = { score: el("mp-score"), plan: el("mp-plan"), plays: el("mp-plays"), wf: el("mp-wf"), profile: el("mp-profile") };
