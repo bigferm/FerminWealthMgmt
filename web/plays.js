@@ -8,6 +8,7 @@
   const RISK = { low: ["Low risk", "▼"], med: ["Medium risk", "◆"], medium: ["Medium risk", "◆"], high: ["High risk", "▲"] };
   const mins = m => m < 60 ? `${m} min` : `${+(m / 60).toFixed(1)} h`;
   const sUsd = v => "+" + usd(v);
+  const FIELD_NAMES = { annual_income: "Annual income", monthly_expenses: "Monthly spending", employer_match_pct: "Employer match", k401_contrib_pct: "401(k) contribution", credit_limit: "Credit limit", ira_contributed_ytd: "IRA contributions this year", insurance_premium_annual: "Insurance premium", realized_gains_ytd: "Gains realized this year" };
   const P = { all: false, cat: "", open: new Set(), plays: null, amount: 1000 };
 
   const riskChip = r => { const [t, g] = RISK[r] || [r, "●"]; return `<span class="mp-risk ${r === "medium" ? "med" : r}"><span aria-hidden="true">${g}</span> ${esc(t)}</span>`; };
@@ -28,7 +29,7 @@
           <div class="panel"><h2 class="panel-h">Ranked plays <span class="dim small" id="mp-total"></span></h2><div id="mp-missing"></div><div class="chips" id="mp-chips" role="group" aria-label="Filter by category"></div><div id="mp-plays"></div></div>
           <aside class="panel mp-side"><h2 class="panel-h">Next best dollar</h2><div id="mp-wf"></div></aside>
         </div>
-        <div class="panel" style="margin-top:14px" id="mp-profile-panel"><h2 class="panel-h">Your profile <span class="dim small">the more you tell it, the sharper the plays</span></h2><div id="mp-profile"></div></div>
+        <div class="panel" id="mp-profile-panel"><h2 class="panel-h">Your profile <span class="dim small">the more you tell it, the sharper the plays</span></h2><div id="mp-profile"></div></div>
         <p class="fx-disc fx-foot" id="mp-disc"></p>`;
       const el = id => $("#" + id, v);
       const b = { score: el("mp-score"), plan: el("mp-plan"), plays: el("mp-plays"), wf: el("mp-wf"), profile: el("mp-profile") };
@@ -49,7 +50,7 @@
 
   // ---------- score ----------
   function drawScore(box, d) {
-    if (d.no_data) { box.innerHTML = '<div class="empty">Connect an account and your score appears here.</div>'; return; }
+    if (d.no_data) { box.innerHTML = emptyBlock("No score yet", "Connect an account and your Wealth Score appears here.", '<a class="btn" href="#settings">Connect an account</a>'); return; }
     const order = Object.keys(SUBS);
     box.innerHTML = `
       <div class="mp-score">
@@ -68,7 +69,7 @@
 
   // ---------- plan ----------
   function drawPlan(box, d) {
-    if (!d.actions.length) { box.innerHTML = '<div class="empty">No actions this month. Add details to your profile to find some.</div>'; return; }
+    if (!d.actions.length) { box.innerHTML = emptyBlock("No actions this month", "Add your income and spending in the profile below to find some.", '<button class="ghost" type="button" data-to-profile>Open your profile</button>'); box.querySelector("[data-to-profile]").addEventListener("click", () => { const p = $("#mp-profile-panel"); p?.scrollIntoView({ behavior: FC.reduced ? "auto" : "smooth" }); p?.querySelector("input")?.focus({ preventScroll: true }); }); return; }
     box.innerHTML = `
       <div class="mp-plan-h"><div><div class="fx-big num up">${sUsd(d.total_annual_impact)}<small>/yr</small></div><div class="dim small">if you finish all ${d.actions.length} · about ${mins(d.total_effort_minutes)} of work</div></div></div>
       <ol class="mp-plan">${d.actions.map(a => `<li><div class="mp-plan-t"><b>${esc(a.title)}</b><span class="num up">${sUsd(a.monthly_impact)}/mo</span></div>
@@ -88,7 +89,7 @@
     const max = Math.max(...d.plays.map(p => p.est_annual_gain), 1);
     refs.total.textContent = d.totals ? `${d.totals.count} plays · up to ${usd(d.totals.est_annual_gain)}/yr, they overlap` : "";
     refs.disc.innerHTML = `${esc(d.disclaimer)} <span class="num">Rates as of ${esc(d.rates_as_of)}.</span>`;
-    refs.missing.innerHTML = d.missing_inputs?.length ? `<div class="mp-miss"><span class="dim small">Tell it more to sharpen these:</span> ${d.missing_inputs.map(m => `<button type="button" class="chip" data-field="${esc(m.field)}" title="${esc(m.unlocks)}">${esc(m.field.replace(/_/g, " "))}</button>`).join("")}</div>` : "";
+    refs.missing.innerHTML = d.missing_inputs?.length ? `<div class="mp-miss"><span class="dim small">Tell it more to sharpen these:</span> ${d.missing_inputs.map(m => `<button type="button" class="chip" data-field="${esc(m.field)}" title="${esc(m.unlocks)}">${esc(FIELD_NAMES[m.field] || m.field.replace(/_/g, " "))}</button>`).join("")}</div>` : "";
     refs.missing.querySelectorAll("[data-field]").forEach(c => c.addEventListener("click", () => {
       const f = document.querySelector(`#mp-pform [name="${c.dataset.field}"]`), p = $("#mp-profile-panel");
       p?.scrollIntoView({ behavior: FC.reduced ? "auto" : "smooth", block: "start" }); f?.focus({ preventScroll: true });
@@ -210,10 +211,10 @@
   const opt = p => p.catch(() => null);
   window.Teasers = {
     mount(box) {
-      const unavailable = (href, title) => `<a class="panel fx-teaser" href="${href}"><div class="label">${title}</div><div class="dim small" style="margin-top:8px">Not available right now. Open to retry.</div></a>`;
-      box.innerHTML = `<div class="panel fx-teaser" aria-busy="true"><div class="label">Wealth Score</div><div class="loading" style="padding:10px 0"><span class="spin"></span></div></div>
-        <div class="panel fx-teaser" aria-busy="true"><div class="label">Best money play</div><div class="loading" style="padding:10px 0"><span class="spin"></span></div></div>
-        <div class="panel fx-teaser" aria-busy="true"><div class="label">10-year outlook</div><div class="loading" style="padding:10px 0"><span class="spin"></span></div></div>`;
+      const unavailable = (href, title) => `<a class="panel fx-teaser" href="${href}"><div class="label">${title}</div><div class="dim small" style="margin-top:8px">Not available right now. Open to try again.</div></a>`;
+      box.innerHTML = `<div class="panel fx-teaser" aria-busy="true"><div class="label">Wealth Score</div><span class="sr">Loading</span><div class="skel big"></div><div class="skel line mid"></div></div>
+        <div class="panel fx-teaser" aria-busy="true"><div class="label">Best money play</div><span class="sr">Loading</span><div class="skel big"></div><div class="skel line mid"></div></div>
+        <div class="panel fx-teaser" aria-busy="true"><div class="label">10-year outlook</div><span class="sr">Loading</span><div class="skel big"></div><div class="skel line mid"></div></div>`;
       const [c1, c2, c3] = box.children;
       opt(api("/api/advisor/score")).then(d => {
         c1.outerHTML = !d || d.no_data ? unavailable("#plays", "Wealth Score") : `<a class="panel fx-teaser" href="#plays"><div class="label">Wealth Score</div>

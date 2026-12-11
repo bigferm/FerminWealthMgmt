@@ -127,7 +127,7 @@ a.fx-teaser:hover { border-color: rgba(190, 230, 255, .4); background: rgba(14, 
 .fx-go { margin-top: 4px; }
 
 /* money plays */
-.mp-cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--gap); margin-top: 14px; align-items: start; }
+.mp-cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--gap); margin-top: var(--gap); align-items: start; }
 .mp-side { position: sticky; top: 0; }
 .mp-score { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 22px; align-items: center; }
 .mp-gwrap { display: grid; justify-items: center; gap: 2px; }
@@ -232,3 +232,7 @@ a.fx-teaser:hover { border-color: rgba(190, 230, 255, .4); background: rgba(14, 
   .mp-checks input { width: 22px; height: 22px; }
   .fx-hz td, .fx-hz th { padding-block: 10px; }
 }
+
+#drawer-body .panel { margin-top: var(--gap); }
+#drawer-title h2 { font: var(--f-h3); }
+#drawer-title h2.sym { font: 600 16px var(--mono); }

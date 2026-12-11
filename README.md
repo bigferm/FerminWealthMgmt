@@ -22,7 +22,7 @@ Updates: the app runs straight from this folder, which tracks the project's GitH
 
 If you'd rather use a browser, `./run.sh` starts the same hub at http://127.0.0.1:8777. With no accounts connected it runs on realistic demo data.
 
-Keyboard: `1`-`9` and `0` switch screens (`C` opens Connect accounts), `/` focuses the command bar, type a ticker (`NVDA`) or a command (`NEWS`, `SCREEN`, `PORT`, `RES`, `TREE`, `FCST`, `PLAYS`) and press Enter. `Esc` closes the quote drawer.
+Keyboard: `1`-`9` and `0` switch screens (`C` opens Connect accounts), `/` focuses the command bar, type a ticker (`NVDA`) or a command (`NEWS`, `SCREEN`, `PORT`, `RES`, `TREE`, `FCST`, `PLAYS`) and press Enter. Put `$` before a ticker that is also a command (`$CASH`). `?` lists every shortcut, `Esc` closes the quote drawer.
 
 ## Screens
 

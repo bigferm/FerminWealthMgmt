@@ -31,7 +31,7 @@ const FC = (() => {
     const draw = () => {
       const { rows, o } = state;
       box.innerHTML = "";
-      if (!rows.length) { box.innerHTML = '<div class="empty">No data</div>'; return; }
+      if (!rows.length) { box.innerHTML = '<div class="empty">No data to chart yet.</div>'; return; }
       const w = Math.max(box.clientWidth, 260), h = o.height || 260, pad = { l: 8, r: 58, t: 14, b: 26 };
       const mid = o.mid || "p50", yFmt = o.yFormat || compact;
       const hist = o.history || [];
@@ -124,7 +124,7 @@ const FC = (() => {
   async function load(box, fetcher, drawer, soft) {
     const seq = box._seq = (box._seq || 0) + 1;
     if (soft && box.firstElementChild && !box.querySelector(".fx-load,.fx-err")) box.classList.add("busy");
-    else box.innerHTML = '<div class="fx-load"><span class="spin"></span>Loading…</div>';
+    else box.innerHTML = skel(3, true);
     try {
       const data = await fetcher();
       if (seq !== box._seq) return;
@@ -136,7 +136,7 @@ const FC = (() => {
       if (seq !== box._seq) return;
       console.error(e);
       box.classList.remove("busy");
-      box.innerHTML = `<div class="fx-err" role="alert"><span class="down">Couldn't load this.</span> <span class="dim">${esc(e.message)}.</span> <button class="ghost small" type="button">Retry</button></div>`;
+      box.innerHTML = `<div class="fx-err" role="alert"><span class="down">Couldn't load this.</span> <span class="dim">${esc(friendly(e))}</span> <button class="ghost small" type="button">Retry</button></div>`;
       box.querySelector("button").addEventListener("click", () => load(box, fetcher, drawer, false));
     }
   }
@@ -164,7 +164,7 @@ const FC = (() => {
       if (!s.accounts.length) { v.innerHTML = `${vhead("Forecast", "where your money could go")}${emptyAccounts("a forecast")}`; return; }
       if (!F.target) F.target = niceTarget(s.assets || s.net_worth);
       v.innerHTML = `
-        ${vhead("Forecast", "where your money could go, shown as a range and never as a promise")}
+        ${vhead("Forecast", "where your money could go, shown as a range and not a promise")}
         <div class="panel fx-controls" role="group" aria-label="Forecast settings">
           <div class="fx-ctl"><span class="fx-lab" id="fx-hz-l">Horizon</span>
             <div class="seg" id="fx-hz" role="group" aria-labelledby="fx-hz-l">${[1, 5, 10, 20].map(y => `<button type="button" data-y="${y}" class="${y === F.years ? "on" : ""}" aria-pressed="${y === F.years}">${y}y</button>`).join("")}</div></div>
@@ -173,13 +173,13 @@ const FC = (() => {
           <div class="fx-ctl"><span class="fx-lab" id="fx-inf-l">Inflation</span>
             <button type="button" id="fx-inf" class="fx-switch ${F.real ? "on" : ""}" role="switch" aria-checked="${F.real}" aria-labelledby="fx-inf-l"><i></i><span>Today's dollars</span></button></div>
         </div>
-        <div class="grid g-21" style="margin-top:14px">
+        <div class="grid g-21">
           <div class="panel"><h2 class="panel-h">Portfolio outlook <span class="dim small" id="fx-src"></span></h2><div id="fx-fan"></div></div>
           <div class="panel"><h2 class="panel-h">Will you hit your goal?</h2><div id="fx-goal"></div></div>
         </div>
-        <div class="panel" style="margin-top:14px"><h2 class="panel-h">Stress tests <span class="dim small">what a bad year would do to what you hold today</span></h2><div id="fx-stress"></div></div>
-        <div class="panel" style="margin-top:14px"><h2 class="panel-h">Risk <span class="dim small" id="fx-risk-src"></span></h2><div id="fx-risk"></div></div>
-        <div class="grid g-2" style="margin-top:14px">
+        <div class="panel"><h2 class="panel-h">Stress tests <span class="dim small">what a bad year would do to what you hold today</span></h2><div id="fx-stress"></div></div>
+        <div class="panel"><h2 class="panel-h">Risk <span class="dim small" id="fx-risk-src"></span></h2><div id="fx-risk"></div></div>
+        <div class="grid g-2">
           <div class="panel"><h2 class="panel-h">Cash, next 90 days</h2><div id="fx-cash"></div></div>
           <div class="panel"><h2 class="panel-h">Net worth trajectory</h2><div id="fx-nw"></div></div>
         </div>
@@ -296,7 +296,7 @@ const FC = (() => {
   const betaWords = b => b == null ? "Not enough S&P 500 history to measure." : b < 0.5 ? "Moves far less than the stock market." : b < 0.9 ? "Moves somewhat less than the stock market." : b <= 1.1 ? "Moves about as much as the stock market." : "Moves more than the stock market.";
   const divWords = s => s >= 80 ? "Well spread. No single holding dominates the result." : s >= 60 ? "Reasonably spread, with some concentration." : s >= 40 ? "Concentrated. A few holdings drive most of the result." : "Highly concentrated. One or two holdings decide your outcome.";
   function drawRisk(box, { risk: r, value }, srcEl) {
-    if (r.empty) { box.innerHTML = '<div class="empty">Nothing to measure yet. Connect an account with holdings.</div>'; return; }
+    if (r.empty) { box.innerHTML = emptyBlock("Nothing to measure yet", "Risk needs at least one holding.", '<a class="btn" href="#settings">Connect an account</a>'); return; }
     srcEl.textContent = r.history_source === "demo" ? "demo price history, illustrative" : "";
     const swing = value ? ` About ${usd(value * r.volatility_pct / 100)} up or down in a typical year.` : "";
     box.innerHTML = `
@@ -317,7 +317,7 @@ const FC = (() => {
 
   // ---------- cash ----------
   function drawCash(box, d) {
-    if (d.empty) { box.innerHTML = '<div class="empty">Not enough transactions yet to project your cash. Connect a bank or upload a statement.</div>'; return; }
+    if (d.empty) { box.innerHTML = emptyBlock("Not enough transactions to project your cash", "Connect a bank or upload a CSV statement with at least a few weeks of activity.", '<a class="btn" href="#settings">Connect a bank</a>'); return; }
     const rows = d.daily.map((r, i) => ({ ...r, t: i + 1, label: mmmYY(r.date) }));
     rows.unshift({ date: d.today, balance: d.start_balance, low: d.start_balance, high: d.start_balance, t: 0, label: mmmYY(d.today) });
     box.innerHTML = `
@@ -363,7 +363,7 @@ const FC = (() => {
   // ---------- quote drawer: per-symbol forecast ----------
   const OUTLOOK = { Constructive: ["up", "▲"], "Mildly constructive": ["up", "▲"], Neutral: ["dim", "●"], "Mildly cautious": ["down", "▼"], Cautious: ["down", "▼"] };
   async function quote(sym, box) {
-    box.innerHTML = '<div class="fx-load"><span class="spin"></span>Loading forecast…</div>';
+    box.innerHTML = skel(3);
     try {
       const d = await api(`/api/forecast/symbol/${encodeURIComponent(sym)}`);
       if (!d.available) { box.innerHTML = `<div class="dim small">No forecast for ${esc(sym)}: ${esc(d.reason || "not enough price history")}.</div>`; return; }
@@ -391,7 +391,7 @@ const FC = (() => {
         tip: r => `<b>${r.t ? `In ${r.t} days` : "Now"}</b><div><i style="background:${FC.AMBER}"></i>Median <span class="num">${r.median.toFixed(2)}</span></div>${r.t ? `<div class="dim">Likely <span class="num">${r.low_1s.toFixed(2)} to ${r.high_1s.toFixed(2)}</span></div><div class="dim">Wide <span class="num">${r.low_2s.toFixed(2)} to ${r.high_2s.toFixed(2)}</span></div>` : ""}`,
       });
     } catch (e) {
-      box.innerHTML = `<div class="fx-err" role="alert"><span class="down">Couldn't load the forecast.</span> <span class="dim">${esc(e.message)}.</span> <button class="ghost small" type="button">Retry</button></div>`;
+      box.innerHTML = `<div class="fx-err" role="alert"><span class="down">Couldn't load the forecast.</span> <span class="dim">${esc(friendly(e))}</span> <button class="ghost small" type="button">Retry</button></div>`;
       box.querySelector("button").addEventListener("click", () => quote(sym, box));
     }
   }

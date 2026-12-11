@@ -4,7 +4,7 @@ tags: [fermin-terminal, design]
 # Fermin Terminal: design system proposal
 Back to [[Home]]. Related: [[Decisions/2026-12-11 Art direction and Nexus performance policy]], [[Projects/Fermin-Terminal/Build Log]].
 
-Status: proposal for the CSS unification pass. Values marked (current) are what `web/styles.css` uses today; (new) are improvements. Contrast ratios are WCAG 2.x, computed against the three surfaces text actually sits on. Brand assets: `web/brand.svg`, `web/icon.png`, `web/icon.ico`.
+Status: shipped in the 2026-12-11 UI polish pass (see "Shipped" at the end); the tables below remain the rationale. Values marked (current) are what `web/styles.css` uses today; (new) are improvements. Contrast ratios are WCAG 2.x, computed against the three surfaces text actually sits on. Brand assets: `web/brand.svg`, `web/icon.png`, `web/icon.ico`.
 
 ## Material
 The product is a night scene seen through glass. Surfaces are deep navy glass over a living world (stars, aurora, dark sea, a luminous tree). Light is cool ice-white; amber is the single warm accent and means "you, now" (focus, primary action, live node). Green and red mean gain and loss only. Violet and blue are chart and stream tints, never status.
@@ -100,3 +100,21 @@ Mark: an F grown as a branch. Ice stem and two arms with amber nodes (live items
 2. Retire `#4b5664` text and the second `--faint` definition.
 3. Add `--text-2` for table body to reduce brightness fatigue on dense screens.
 4. Reduce the number of font-size declarations from 12 to the 8 above.
+
+## Shipped (2026-12-11 UI polish pass)
+All tokens live in the `:root` block at the top of `web/styles.css`; `web/screens.css` uses them with no color, radius or duration literals.
+| Group | Tokens |
+|---|---|
+| Surface and line | `--bg --panel --panel-2 --panel-solid --surface-in --surface-in-2 --line --line-2 --line-3 --line-row --chrome --overlay --scrim` |
+| Text | `--text --text-2 --dim --faint --ice --glow --ink` (`--faint` is now `#7a8696`; `#4b5664` is gone) |
+| Accent and status | `--amber --amber-dim --green --red --red-soft --blue --violet` plus washes and edges `--amber-wash --amber-edge --green-wash --green-edge --red-wash --red-edge` |
+| Type | families `--mono --sans --display`; scale as font shorthands `--f-hero --f-title --f-num-xl --f-num-lg --f-h2 --f-h3 --f-kpi --f-body --f-data --f-label --f-caption`; tracking `--track-label --track-tight` |
+| Spacing | `--s-1` 4, `--s-2` 8, `--s-3` 12, `--s-4` 16, `--s-5` 24, `--s-6` 32, `--s-7` 48, `--s-8` 64; `--gap` 16, `--pad-x` 20, `--pad-y` 16 (14/16 on phones) |
+| Radii | `--r-xs` 4, `--r-sm` 6, `--r-md` 12, `--r-pill` 99 |
+| Elevation | `--e-1` panel, `--e-2` menus, toast, tour, modal, `--e-3` drawer |
+| Motion | `--ease-out --ease-in-out --ease-spring`; `--d-fast` 120ms, `--d-base` 200ms, `--d-slow` 350ms, `--d-enter` 850ms, `--d-count` 1100ms |
+| Focus and layout | `--focus --ring` (2px amber, 2px offset, on every control); `--topbar-h --tape-h --foot-h --chrome-top --rail-w --tap` (44px) |
+
+New shared components: `.skel` skeletons, `.empty` and `.empty-state`, `.error-state`, `.toast`, `.welcome`, `.tour`, `.scrim`/`.modal` (help), `.tbl-wrap` (mobile table scroll), `.legal` footer, `.skip` link, `.pill.demo`.
+Layout changes: the app is a four-row grid (top bar, tape, shell, footer). Under 760px the rail becomes a labelled horizontal tab strip (44px tall). Tables scroll sideways inside their panel with a fade and a sticky symbol column. Under `(pointer: coarse)` or 760px every control is at least 44px. Muted heatmap reds and greens keep white text above 4.5:1.
+Accessibility: skip link, landmarks (banner, search, nav, main, contentinfo), `h2.panel-h` headings, `role=status` live regions for toasts and screen-change announcements, focus moves to the content after a screen change, drawer and help return focus to their opener, charts are focusable `role=img` with arrow-key reading, tables rows and heatmap cells are keyboard operable, `prefers-reduced-motion` stops the tape and all DOM animation.

@@ -46,3 +46,19 @@ Phone (390x844): ![[nexus-mobile-before-2026-12-11.jpg]] ![[nexus-mobile-after-2
 - New backend modules and routers (docs: [[Projects/Fermin-Terminal/Product-APIs]], decisions: [[Decisions/2026-12-11 Product features are deterministic and local]], [[Decisions/2026-12-11 Alerts dedupe and manual assets rollup]]): `brief` (weekly Portfolio Brief + markdown export), `alerts` (9 configurable rules, deduped, hourly scheduler job), `rebalance` (targets, drift, what-if with tax range, plan, tax-lot-lite), `assets` (manual assets and liabilities folded into the rollup), `health` (per-account sync freshness, Schwab re-auth countdown), plus `disclaimers` and a small `lazydb` helper.
 - Existing code touched minimally: `portfolio.summary()` (manual accounts, only when present), `connectors.gather()` (records health), `scheduler.start()` (alerts job). `hub/app.py` and `web/` untouched; the lead registers the five routers (lines in the API doc).
 - 31 new tests in `tests/test_brief.py`, `test_alerts.py`, `test_rebalance.py`, `test_assets.py`, `test_health.py`; full suite 128 pass.
+
+## 2026-12-11 (UI polish pass)
+Files: `web/styles.css` (rewritten around tokens), `screens.css`, `app.js`, `forecast.js`, `plays.js`, `charts.js`, `index.html` body; new `tests/test_frontend_static.py`. Screenshots: `attachments/ui-polish-*-before/after-2026-12-11.png`. Docs: [[Projects/Fermin-Terminal/Design-System]], [[Projects/Fermin-Terminal/Frontend-Screens]], [[Decisions/2026-12-11 UI polish and command aliases]].
+
+| Before | After |
+|---|---|
+| 12 ad-hoc font sizes, 7 radii, literals in both stylesheets, two `--faint` values (one failing AA) | One token set (colors, type scale, 4px spacing, 4 radii, 3 elevations, motion, focus ring) used by both stylesheets |
+| Phone: rail folded to unlabeled digits, tables clipped, KPIs one per row, controls under 44px | Labelled tab strip, tables scroll with a fade and sticky symbol, KPI pairs, 44px targets on touch |
+| "Loading…" text, bare "Couldn't load" with no Retry in the drawer, silent failures on Run now, Pin, Refresh, Disconnect | Skeletons, friendly errors with Retry, toasts for failed actions |
+| Overview and Markets waited for the slowest feed (heatmap about 49 s cold) | Core data first; heatmap, markets, research and headlines load in their own panels |
+| 20 s timeout everywhere, no hint | 45 s for market and forecast reads, "still working" toast after 6 s, quiet for background refreshes |
+| Command `F` hid ticker F; `N`, `AI` too; unknown words opened an empty quote | Aliases removed, `$TICKER` forces a quote, unknown input gets a hint |
+| Demo mode said "7 accounts connected"; no onboarding | `DEMO DATA` pill, welcome card, tour, `?` shortcut help |
+| No landmarks, skip link, live regions; charts, rows, heatmap mouse-only; `div` panel titles | Landmarks, skip link, live regions, focus handling, keyboard charts, rows and heatmap, real headings |
+| No disclaimer outside Forecast and Plays | Persistent footer line on every screen |
+Verified at 1440x900, 1024x768 and 390x844 on all 11 screens with no console errors; 132 tests pass.

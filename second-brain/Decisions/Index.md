@@ -7,3 +7,4 @@ Back to [[Home]].
 - [[Decisions/2026-12-11 Art direction and Nexus performance policy]]
 - [[Decisions/2026-12-11 Product features are deterministic and local]]
 - [[Decisions/2026-12-11 Alerts dedupe and manual assets rollup]]
+- [[Decisions/2026-12-11 UI polish and command aliases]]
