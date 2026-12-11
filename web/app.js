@@ -14,7 +14,7 @@ const api = async (path, opts = {}) => {
   const ctl = !opts.method ? new AbortController() : null, timer = ctl && setTimeout(() => ctl.abort(), 20000);
   let r;
   try { r = await fetch(path, { ...opts, signal: ctl?.signal, headers: { "X-Hub": "1", ...(opts.headers || {}) } }); }
-  catch (e) { throw new Error(e.name === "AbortError" ? "The data source took too long to answer" : "The hub isn't answering"); }
+  catch (e) { throw new Error(e.name === "AbortError" ? "The data source took too long to answer" : "Ferminal's local server isn't answering"); }
   finally { clearTimeout(timer); }
   if (!r.ok) { let m = `${r.status}`; try { m = (await r.json()).detail || m; } catch (_) {} throw new Error(m); }
   return r.json();
@@ -427,7 +427,8 @@ views.holdings = async (root) => {
   let finding = "";
   if (s.top_holdings.length) {
     const lead = [...s.top_holdings].sort((a, b) => Math.abs(b.value * b.day_change_pct) - Math.abs(a.value * a.day_change_pct))[0];
-    finding = `Today moved you <span class="num ${dir(s.day_change)}">${smoney(s.day_change)}</span>, most of it ${esc(lead.symbol)} at <span class="num ${dir(lead.day_change_pct)}">${spct(lead.day_change_pct)}</span>.`;
+    const leadMove = lead.value - lead.value / (1 + lead.day_change_pct / 100);
+    finding = `Net worth moved <span class="num ${dir(s.day_change)}">${smoney(s.day_change)}</span> today. ${esc(lead.symbol)} accounts for <span class="num ${dir(leadMove)}">${smoney(leadMove)}</span> of that, at <span class="num ${dir(lead.day_change_pct)}">${spct(lead.day_change_pct)}</span>.`;
   }
   if (s.errors.length) finding = `<span class="err">${s.errors.map(esc).join(". ")}. <button type="button" class="btn text" data-retry>Retry</button></span>`;
   root.innerHTML = `
@@ -549,7 +550,7 @@ async function loadForecast() {
 
 function fcHead(s, fc) {
   const has = s.accounts.length > 0, f = state.fc, far = fc.horizons.at(-1);
-  const finding = has ? `Likely <span class="num">${bigMoney(fc.horizons.find(h => h.year === 10)?.mid ?? far.mid)}</span> in ten years and <span class="num">${bigMoney(far.mid)}</span> in ${far.year}, if you ${f.monthly ? `add <span class="num">${money(f.monthly, 0)}</span> a month and ` : ""}leave it invested.`
+  const finding = has ? `Median outcome: <span class="num">${bigMoney(fc.horizons.find(h => h.year === 10)?.mid ?? far.mid)}</span> in ten years and <span class="num">${bigMoney(far.mid)}</span> in ${far.year} years, if you ${f.monthly ? `add <span class="num">${money(f.monthly, 0)}</span> a month and ` : ""}leave it invested.`
     : "Connect an account to forecast your own money. Until then this starts from $0 and grows what you add each month.";
   return vhead("future", { finding, sub: `Starting from ${has ? `your net worth of <span class="num">${money(fc.start, 0)}</span>` : "nothing"}, ${f.real ? "in today’s dollars" : "in future dollars"}.`, sample: fc.sample });
 }
@@ -581,17 +582,17 @@ function drawForecast(fc, root = document) {
   $("#fc-kpis", root).innerHTML = fc.horizons.map(h => `<div class="fig"><div class="fig-l">${h.year === 1 ? "In a year" : `In ${h.year} years`}</div>
     <div class="fig-v num">${bigMoney(h.mid)}</div><div class="fig-d num">${kmoney(h.low)} to ${kmoney(h.high)}</div></div>`).join("");
   const n = +state.fc.range, path = fc.path.slice(0, n + 1), labels = path.map(p => fcLabel(p.year));
-  const series = [{ name: "Likely", values: path.map(p => p.mid) }, { name: "What you put in", values: path.map(p => p.contributed), colour: "var(--smoke)", dash: true }];
+  const series = [{ name: "Median", values: path.map(p => p.mid) }, { name: "What you put in", values: path.map(p => p.contributed), colour: "var(--smoke)", dash: true }];
   const ov = state.fcOverlay;
   if (ov) series.push({ name: ov.name, values: path.map(p => ov.path[p.year]?.mid ?? null), colour: "var(--gain)" });
   const box = $("#fc-chart", root);
   const lg = Charts.line(box, { labels, series, band: { lo: path.map(p => p.low), hi: path.map(p => p.high), name: "Range", opacity: 0.1 }, format: v => money(v, 0), tickFormat: kmoney, height: 300, endLabel: true, xAt: [...new Set([0, n <= 10 ? 1 : 5, 10, 20, 30, 50].filter(y => y <= n))] });
   const leg = $("#fc-legend", root); leg.innerHTML = ""; if (lg.legend) leg.appendChild(lg.legend);
   const slot = $("#fc-range-slot", root);
-  slot.innerHTML = rangeSel("fc-range", FC_RANGES, state.fc.range, "The shading runs from rough years to great years");
+  slot.innerHTML = rangeSel("fc-range", FC_RANGES, state.fc.range, "Shaded band: 10th to 90th percentile");
   slot.querySelector("#fc-range").addEventListener("click", e => { const b = e.target.closest("[data-range]"); if (!b || b.dataset.range === state.fc.range) return; state.fc.range = b.dataset.range; saveFc(); drawForecast(state.fcData, document); placeFilaments(document); });
   const top = fc.holdings.slice(0, 3).map(h => `${esc(h.symbol)} ${(h.expected_return * 100).toFixed(1)}%`).join(", ");
-  $("#fc-how", root).innerHTML = `Assumes an average <span class="num">${(fc.expected_return * 100).toFixed(1)}%</span> a year with <span class="num">${(fc.volatility * 100).toFixed(0)}%</span> yearly swings, from what you hold${top ? ` (${top}, and the rest)` : ""}. Each stock’s return is mostly a long-run market average, nudged by its own past. ${fc.real ? `Today’s dollars take out <span class="num">${(fc.inflation * 100).toFixed(1)}%</span> inflation a year.` : ""} The range is the 10th to 90th percentile of 2,000 simulated paths.`;
+  $("#fc-how", root).innerHTML = `Assumes an average <span class="num">${(fc.expected_return * 100).toFixed(1)}%</span> a year with <span class="num">${(fc.volatility * 100).toFixed(0)}%</span> yearly swings, from what you hold${top ? ` (${top}, and the rest)` : ""}. Each stock’s return is mostly a long-run market average, nudged by its own past.${fc.real ? ` Today’s dollars take out <span class="num">${(fc.inflation * 100).toFixed(1)}%</span> inflation a year.` : ""} All figures come from 2,000 simulated paths.`;
   placeFilaments(slot, false);
 }
 
@@ -644,7 +645,7 @@ function whatifCard(w, i) {
     return `<div class="wi-res">
       ${bt ? `<p class="wi-bt"><b>${esc(r.symbol)}</b> since ${esc(bt.from.slice(0, 4))}: <span class="num">${money(bt.put_in, 0)}</span> became <span class="num"><b>${bigMoney(bt.value)}</b></span> <span class="num ${dir(bt.gain_pct)}">${spct(bt.gain_pct, 0)}</span></p>` : ""}
       <table class="wi-table"><thead><tr><th>${esc(r.symbol)}</th>${cols.map(y => `<th class="n">${y === 1 ? "1 year" : `${y} years`}</th>`).join("")}</tr></thead>
-      <tbody><tr><td class="muted">Likely</td>${cols.map(y => `<td class="n num">${kmoney(r.path[y].mid)}</td>`).join("")}</tr>
+      <tbody><tr><td class="muted">Median</td>${cols.map(y => `<td class="n num">${kmoney(r.path[y].mid)}</td>`).join("")}</tr>
       <tr><td class="muted">Range</td>${cols.map(y => `<td class="n num muted">${kmoney(r.path[y].low)} to ${kmoney(r.path[y].high)}</td>`).join("")}</tr></tbody></table>
       <button type="button" class="btn text" data-plot="${i}:${esc(r.symbol)}">${state.fcOverlay?.key === `${i}:${r.symbol}` ? "Hide from the chart" : "Show on the chart"}</button></div>`;
   }).join("");
@@ -760,7 +761,7 @@ views.research = async (root) => {
   root.innerHTML = `
     ${vhead("research", { sub: setup ? "The agents are off until Claude is signed in." : `${res.notes.length} notes. Agents run on a schedule while the app is open.` })}
     ${setup ? section("Turn on the research agents", `<p class="muted">The agents use Claude to research the web. Sign in once in Git Bash, then restart the app:</p><div class="code">ant auth login</div>
-      <p class="muted">Or put <span class="code-in">ANTHROPIC_API_KEY</span> in the hub's .env file.</p>`, { id: "setup-h" }) : ""}
+      <p class="muted">Or put <span class="code-in">ANTHROPIC_API_KEY</span> in Ferminal's .env file.</p>`, { id: "setup-h" }) : ""}
     <div class="agents" aria-label="Agents">${res.agents.map(a => `<div class="agent" data-agent="${esc(a.key)}">
       <h3>${esc(label(a.key))}</h3><p>${esc(a.description)}</p>
       <div class="line">${agentPill(a)}<span class="muted">${every(a.interval_min)}</span></div>${!setup && a.message ? `<div class="line muted">${esc(a.message)}</div>` : ""}
@@ -802,14 +803,13 @@ views.accounts = async (root) => {
     </section>`;
   root.innerHTML = `
     ${vhead("accounts", { finding: linked ? `${linked} of 4 connections linked.` : "No accounts linked yet. Start with your broker.",
-      sub: `Read-only. Credentials stay in your ${esc(c.vault)} on this computer and only go to the institution itself.` })}
+      sub: `Read-only: nothing here can place trades or move money. Credentials stay in your ${esc(c.vault)} on this computer and go only to the institution they belong to.` })}
     <div class="conns">
       ${card("robinhood", "Robinhood", "Stocks, ETFs, crypto and cash", c.robinhood.state, c.robinhood.account ? `Signed in as <span class="num">${esc(c.robinhood.account)}</span>` : "")}
       ${card("schwab", "Charles Schwab", "Brokerage, IRA and 401(k) positions", c.schwab.state, c.schwab.state === "connected" ? "Schwab asks for a fresh login every 7 days. Use Manage to renew." : "")}
       ${card("plaid", "Banks and credit cards", "Chase, Ally, Amex and others through Plaid", c.plaid.state === "keys" ? "keys" : c.plaid.state, c.plaid.banks.length ? c.plaid.banks.map(b => `<span class="pill">${esc(b.institution)}</span>`).join("") : c.plaid.state === "keys" ? "Keys saved. Link your first bank." : "")}
       ${card("csv", "Upload a statement", "A CSV export from any bank, no sign-up needed", c.csv.state, c.csv.files.map(f => `<span class="pill">${esc(f.institution)}, ${esc(f.account)}</span>`).join(""))}
     </div>
-    <p class="disclaimer">Every connection is read-only: nothing here can place trades or move money.</p>
     <a class="onward" href="#nexus" data-view="nexus"><span class="on-n">I</span><span class="on-t">Back to the journey</span><span class="on-l">Where your money stands</span></a>`;
   root.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => openConnect(b.dataset.open, b)));
   root.querySelectorAll("[data-disconnect]").forEach(b => b.addEventListener("click", async () => {
@@ -923,13 +923,13 @@ function connectPlaid(c, trigger) {
   drawer("Connect banks and credit cards", `
     <ol class="steps"><li class="on">Plaid keys</li><li class="${keys ? "on" : ""}">Link banks</li></ol>
     <form id="pl-keys" class="stack step-box ${keys ? "hidden" : ""}"><b>1. Get free Plaid keys, one time</b>
-      <p>Plaid is the service most finance apps use to read bank accounts. Sign up at <a class="link" href="https://dashboard.plaid.com/signup" target="_blank" rel="noopener">dashboard.plaid.com</a>, then copy the client ID and secret from Developers, Keys. Use Sandbox to try it with test banks, and request Production access for your real ones.</p>
+      <p>Plaid reads bank accounts on behalf of apps like this one. Sign up at <a class="link" href="https://dashboard.plaid.com/signup" target="_blank" rel="noopener">dashboard.plaid.com</a>, then copy the client ID and secret from Developers, Keys. Use Sandbox to try it with test banks, and request Production access for your real ones.</p>
       ${field("client_id", "Client ID", "text", "required")}
       ${field("secret", "Secret", "password", "required")}
       <label class="fld"><span>Environment</span><select class="f" name="env"><option value="sandbox">Sandbox (test banks)</option><option value="production">Production (real banks)</option></select></label>
       <div><button class="btn primary">Save keys</button></div></form>
     <div class="step-box ${keys ? "" : "hidden"}" id="pl-link"><b>2. Link your banks <span class="pill">${esc(st.env)}</span></b>
-      <p>Each bank opens in Plaid's secure window. Your bank password goes to Plaid and your bank, never to this app.</p>
+      <p>Each bank opens in Plaid's own window. Your bank password goes to Plaid and your bank, never to this app.</p>
       <div class="list" id="pl-banks">${st.banks.map(b => `<div class="li"><span>${esc(b.institution)}</span><button type="button" class="btn text danger" data-rm="${esc(b.item_id)}">Remove</button></div>`).join("") || '<div class="empty">No banks linked yet.</div>'}</div>
       <div class="conn-actions"><button type="button" class="btn primary" id="pl-open">Link a bank</button><button type="button" class="btn text" id="pl-rekey">Change keys</button></div>
       ${st.env === "sandbox" ? '<p class="disclaimer">Sandbox test login: user_good / pass_good</p>' : ""}</div>
@@ -995,7 +995,7 @@ $("#update-btn").addEventListener("click", async () => {
   try {
     await post("/api/update");
     if (window.pywebview?.api?.restart_app) { btn.textContent = "Restarting"; window.pywebview.api.restart_app(); }
-    else { btn.textContent = "Updated. Restart the hub to finish"; }
+    else { btn.textContent = "Updated. Restart Ferminal to finish"; }
   } catch (err) { btn.disabled = false; btn.textContent = "Update failed. Try again"; btn.title = err.message; }
 });
 
