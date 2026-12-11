@@ -12,11 +12,13 @@ from .cache import ttl_cache
 log = logging.getLogger(__name__)
 
 FEEDS = {
-    "Reuters Business": "https://www.reutersagency.com/feed/?best-topics=business-finance&post_type=best",
+    # Reuters closed its public feed and finance.yahoo.com/news/rssindex now 404s (checked 2026-12-10);
+    # both replacements were fetched and checked as valid RSS.
+    "Bloomberg Markets": "https://feeds.bloomberg.com/markets/news.rss",
     "CNBC Markets": "https://search.cnbc.com/rs/search/combinedcms/view.xml?partnerId=wrss01&id=20910258",
     "MarketWatch": "https://feeds.content.dowjones.io/public/rss/mw_topstories",
     "WSJ Markets": "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain",
-    "Yahoo Finance": "https://finance.yahoo.com/news/rssindex",
+    "Yahoo Finance": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=%5EGSPC&region=US&lang=en-US",
     "Seeking Alpha": "https://seekingalpha.com/market_currents.xml",
     "Federal Reserve": "https://www.federalreserve.gov/feeds/press_all.xml",
 }
@@ -24,7 +26,7 @@ FEEDS = {
 DEMO = [
     ("WSJ Markets", "Stocks edge higher as investors weigh Fed path into year-end"),
     ("CNBC Markets", "Chipmakers lead Nasdaq as AI spending forecasts climb"),
-    ("Reuters Business", "Treasury yields slip after softer-than-expected jobs data"),
+    ("Bloomberg Markets", "Treasury yields slip after softer-than-expected jobs data"),
     ("MarketWatch", "Five dividend stocks yielding over 4% that analysts still like"),
     ("Federal Reserve", "Federal Reserve issues FOMC statement"),
     ("Yahoo Finance", "Bitcoin steadies near record as ETF inflows continue"),
