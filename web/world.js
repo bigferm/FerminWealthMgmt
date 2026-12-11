@@ -21,11 +21,23 @@ const World = (() => {
   // night sea: deep navy bodies, foam and flow lines in cool light
   const INDIGO = [5, 12, 30], PRUSSIAN = [10, 24, 54], SLATE = [16, 34, 70], FOAM = [190, 222, 255];
 
-  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let bg, fx, bctx, ctx, W = 0, H = 0, dpr = 1, inset = 0;
-  let segs = [], tips = [], mains = [], stars = [], comets = [], pulses = [], waves = [], ribbons = [], meteors = [];
+  // ---- performance policy ----
+  // quality 2 = full, 1 = trimmed, 0 = lite. Lite is the start point for reduced-power devices
+  // (save-data, <=2 GB RAM, <=2 cores). A frame governor steps quality down, never up, if the
+  // scene cannot hold ~40fps. ?quality=0|1|2 in the URL pins it (used for marketing captures).
+  const mqReduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let reduced = mqReduced.matches; // static scene: no drift, no comets, drawn only when something changes
+  const conn = navigator.connection || {};
+  const lowPower = !!(conn.saveData || (navigator.deviceMemory && navigator.deviceMemory <= 2) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 2));
+  const pin = new URLSearchParams(location.search).get("quality");
+  let quality = pin !== null ? Math.max(0, Math.min(2, +pin | 0)) : lowPower ? 0 : 2;
+  const pinned = pin !== null;
+  const DPR_CAP = [1, 1.5, 2];
+  let bg, fx, bctx, ctx, W = 0, H = 0, dpr = 1, inset = 0, aurora = null, narrow = false;
+  let raf = 0, dirty = true, lastDraw = 0, ema = 16, slow = 0, blurred = false, focusT = 0;
+  let segs = [], tips = [], mains = [], stars = [], comets = [], pulses = [], waves = [], ribbons = [], meteors = [], embers = [];
   let focus = false, hover = null, bloom = 0, frame = 0, last = performance.now();
-  let yaw = 0.35, yawVel = reduced ? 0 : 0.045, pitch = 0, drag = null, mouse = { x: 0, y: 0 };
+  let yaw = 0.35, YAW_SPEED = 0.045, pitch = 0, drag = null, mouse = { x: 0, y: 0 };
   let onPick = () => {}, onArrive = () => {};
 
   // camera
@@ -65,12 +77,16 @@ const World = (() => {
   function init(bgCanvas, fxCanvas, h = {}) {
     bg = bgCanvas; fx = fxCanvas; bctx = bg.getContext("2d"); ctx = fx.getContext("2d");
     onPick = h.onPick || onPick; onArrive = h.onArrive || onArrive; inset = h.inset || 0;
-    addEventListener("resize", resize);
+    addEventListener("resize", () => { resize(); });
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); }); // hidden tab: the loop simply stops
+    addEventListener("blur", () => { blurred = true; }); addEventListener("focus", () => { blurred = false; wake(); });
+    blurred = !document.hasFocus();
+    mqReduced.addEventListener?.("change", e => { reduced = e.matches; if (reduced) Object.assign(shot, aim); wake(); });
     fx.addEventListener("pointerdown", e => { drag = { x: e.clientX, yaw, moved: 0 }; fx.setPointerCapture(e.pointerId); });
     fx.addEventListener("pointermove", e => {
       mouse = { x: e.clientX, y: e.clientY };
       if (drag) { const dx = e.clientX - drag.x; drag.moved = Math.max(drag.moved, Math.abs(dx)); yaw = drag.yaw - dx * 0.006; }
-      hover = pickTip(e.clientX, e.clientY);
+      hover = pickTip(e.clientX, e.clientY); if (reduced) wake();
       fx.style.cursor = drag && drag.moved > 4 ? "grabbing" : hover && hover.item ? "pointer" : "grab";
     });
     fx.addEventListener("pointerup", e => {
@@ -79,36 +95,52 @@ const World = (() => {
     });
     fx.addEventListener("pointerleave", () => { hover = null; });
     // the Nexus is playable: scroll to dolly in and out, arrow keys to walk around the tree
-    fx.addEventListener("wheel", e => { if (!focus) return; e.preventDefault(); zoom = Math.max(0.55, Math.min(1.7, zoom * (1 + e.deltaY * 0.0012))); moving = true; }, { passive: false });
+    fx.addEventListener("wheel", e => { if (!focus) return; e.preventDefault(); zoom = Math.max(0.55, Math.min(1.7, zoom * (1 + e.deltaY * 0.0012))); moving = true; wake(); }, { passive: false });
     addEventListener("keydown", e => {
       if (!focus || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
       if (e.key === "ArrowLeft") yaw -= 0.22; else if (e.key === "ArrowRight") yaw += 0.22;
       else if (e.key === "ArrowUp") zoom = Math.max(0.55, zoom * 0.9); else if (e.key === "ArrowDown") zoom = Math.min(1.7, zoom * 1.1);
       else return;
-      e.preventDefault(); moving = true;
+      e.preventDefault(); moving = true; wake();
     });
     if (reduced) Object.assign(shot, SHOTS.nexus);
     resize();
-    requestAnimationFrame(loop);
+    wake();
   }
 
   function resize() {
-    dpr = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
-    for (const c of [bg, fx]) { c.width = W * dpr; c.height = H * dpr; c.style.width = W + "px"; c.style.height = H + "px"; }
+    dpr = Math.min(devicePixelRatio || 1, DPR_CAP[quality]); W = innerWidth; H = innerHeight;
+    for (const c of [bg, fx]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); c.style.width = W + "px"; c.style.height = H + "px"; }
     bctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    CAM.f = Math.min(H * 0.95, (W - inset) * 0.62);
-    CAM.cy = H * 0.62; placeCamera();
-    paintSky();
+    // on a phone the stage is narrow: grow the tree to fill it and keep it nearer the middle
+    narrow = W < 640;
+    CAM.f = narrow ? Math.min(H * 0.8, (W - inset) * 0.9) : Math.min(H * 0.95, (W - inset) * 0.62);
+    CAM.cy = H * (narrow ? 0.68 : 0.62); placeCamera();
+    paintSky(); buildAurora();
     if (!segs.length) grow();
+    wake();
+  }
+
+  const SHIFT = () => shot.shift * (narrow ? 0.4 : 1);
+
+  // ---------- run loop: sleeps when hidden, idles when static ----------
+  function wake() {
+    dirty = true;
+    if (!raf && !document.hidden && bg) { last = performance.now(); raf = requestAnimationFrame(loop); }
+  }
+
+  function setQuality(q) {
+    if (q === quality) return;
+    quality = q; stars = []; resize();
   }
 
   // ---------- the static backdrop: sky gradient and the dark plain ----------
   function paintSky() {
     const g = bctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, "#030510"); g.addColorStop(0.4, "#08142c"); g.addColorStop(0.58, "#14304e");
-    g.addColorStop(0.6, "#0c1a2b"); g.addColorStop(1, "#04070d");
+    const hz = CAM.cy + pitch * 60, p = Math.max(0.3, Math.min(0.9, hz / H));
+    g.addColorStop(0, "#02040c"); g.addColorStop(p * 0.62, "#07122a"); g.addColorStop(p * 0.9, "#12304f");
+    g.addColorStop(Math.min(0.99, p * 0.97), "#0c1a2b"); g.addColorStop(1, "#04070d");
     bctx.fillStyle = g; bctx.fillRect(0, 0, W, H);
-    const hz = CAM.cy + pitch * 60;
     const glow = bctx.createRadialGradient(CAM.cx, hz, 0, CAM.cx, hz, W * 0.55);
     glow.addColorStop(0, "rgba(150,200,240,0.16)"); glow.addColorStop(1, "rgba(150,200,240,0)");
     bctx.fillStyle = glow; bctx.fillRect(0, 0, W, H);
@@ -184,6 +216,7 @@ const World = (() => {
       for (let i = 0; i < n; i++) st[Math.floor(((i + 0.5) * st.length) / n)].item = { ...list[i], stream: s.key };
     }
     if (next.ribbons) buildRibbons(next.ribbons);
+    wake();
   }
 
   function buildRibbons(list) {
@@ -204,6 +237,8 @@ const World = (() => {
     const tip = cands[(Math.random() * cands.length) | 0];
     if (!tip) return;
     const col = STREAM[tip.stream].color;
+    if (reduced) { if (!opts.quiet) onArrive({ item: item || tip.item, stream: tip.stream }); return; } // static mode: report the arrival, skip the show
+    wake();
     if (opts.quiet) { pulses.push(makePulse(tip, item, col, opts)); return; }
     // a comet from deep space to the tip, then the pulse runs down the tree
     const a = Math.random() * Math.PI * 2, r = 1700 + Math.random() * 900;
@@ -217,20 +252,74 @@ const World = (() => {
   }
 
   // ---------- drawing ----------
+  const STAR_TINT = [[220, 234, 255], [170, 200, 255], [255, 232, 205]];
   function drawStars(t) {
     if (!stars.length) {
       seed = 99;
-      stars = Array.from({ length: 900 }, () => {
+      stars = Array.from({ length: [380, 640, 960][quality] }, () => {
         const u = rnd() * 2 - 1, th = rnd() * Math.PI * 2, r = 9000;
-        const y = Math.abs(u) * r * 0.9 + 300, rr = Math.sqrt(1 - u * u) * r;
-        return { p: [Math.cos(th) * rr, y, Math.sin(th) * rr], m: rnd() ** 4 * 1.8 + 0.3, ph: rnd() * 6.28 };
+        const y = Math.abs(u) * r * 0.9 + 300, rr = Math.sqrt(1 - u * u) * r, m = rnd() ** 4 * 1.8 + 0.3;
+        return { p: [Math.cos(th) * rr, y, Math.sin(th) * rr], m, ph: rnd() * 6.28, sp: 0.5 + rnd() * 1.6, tint: rnd() < 0.62 ? 0 : rnd() < 0.6 ? 1 : 2, big: m > 1.75 };
       });
     }
-    for (const s of stars) {
-      const q = project(...s.p); if (!q || q.y > CAM.cy + pitch * 60) continue;
-      const a = 0.45 + 0.55 * Math.abs(Math.sin(s.ph + t * 0.0006));
-      ctx.fillStyle = `rgba(220,234,255,${a * 0.8})`;
-      ctx.fillRect(q.x, q.y, s.m, s.m);
+    const hzY = CAM.cy + pitch * 60, tw = reduced ? 0 : t * 0.001;
+    ctx.globalCompositeOperation = "lighter";
+    for (let k = 0; k < 3; k++) {
+      ctx.fillStyle = rgba(STAR_TINT[k], 1);
+      for (const s of stars) {
+        if (s.tint !== k) continue;
+        const q = project(...s.p); if (!q || q.y > hzY) continue;
+        // scintillation: a slow swell with a quick shimmer on top, so no two stars breathe together
+        const a = 0.4 + 0.6 * Math.abs(Math.sin(s.ph + tw * s.sp)) * (0.8 + 0.2 * Math.sin(s.ph * 3 + tw * s.sp * 5.3));
+        const fade = Math.min(1, (hzY - q.y) / (H * 0.12)); // thin out toward the haze
+        ctx.globalAlpha = a * 0.8 * fade;
+        if (s.big && quality > 0) { glowDot(q.x, q.y, s.m * 0.9, STAR_TINT[k], a * fade * 0.7); ctx.fillStyle = rgba(STAR_TINT[k], 1); ctx.globalAlpha = a * 0.5 * fade; ctx.fillRect(q.x - 5 * a, q.y - 0.4, 10 * a, 0.8); ctx.fillRect(q.x - 0.4, q.y - 5 * a, 0.8, 10 * a); }
+        else ctx.fillRect(q.x, q.y, s.m, s.m);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // ---------- atmosphere: aurora curtains (pre-rendered, soft) and horizon haze ----------
+  function buildAurora() {
+    aurora = null; if (quality < 1) return;
+    const sc = 3, aw = Math.ceil(W / sc), ah = Math.ceil(H * 0.6 / sc);
+    aurora = document.createElement("canvas"); aurora.width = aw; aurora.height = ah;
+    const a = aurora.getContext("2d");
+    const bands = [{ c: [88, 226, 196], y: 0.66, amp: 0.1, f: 1.6, s: 1, k: 1 }, { c: [128, 150, 255], y: 0.52, amp: 0.12, f: 1.1, s: 2.3, k: 0.8 }, { c: [176, 120, 240], y: 0.42, amp: 0.08, f: 2.3, s: 4.1, k: 0.55 }];
+    for (const b of bands) {
+      const sh = ah * 0.62, g = a.createLinearGradient(0, 0, 0, sh);
+      g.addColorStop(0, rgba(b.c, 0)); g.addColorStop(0.5, rgba(b.c, 0.14)); g.addColorStop(0.86, rgba(b.c, 0.5)); g.addColorStop(1, rgba(b.c, 0));
+      a.fillStyle = g;
+      for (let x = 0; x < aw; x++) {
+        const u = x / aw, y = ah * b.y + Math.sin(u * Math.PI * 2 * b.f + b.s) * ah * b.amp + Math.sin(x * 0.09 + b.s * 3) * 1.5;
+        const ray = 0.72 + 0.28 * Math.sin(x * 0.85 + b.s * 5) * Math.sin(x * 0.21 + b.s), env = Math.pow(Math.sin(Math.PI * u), 1.2);
+        a.globalAlpha = Math.max(0, ray) * env * b.k; a.save(); a.translate(0, y - sh); a.fillRect(x, 0, 1.1, sh); a.restore();
+      }
+    }
+  }
+
+  function drawAtmosphere(t) {
+    const hz = CAM.cy + pitch * 60, lw = W - inset;
+    ctx.globalCompositeOperation = "lighter";
+    if (aurora) {
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = "high";
+      const sway = reduced ? 0 : Math.sin(t * 0.00006) * 22, br = reduced ? 0.42 : 0.42 + 0.1 * Math.sin(t * 0.00031);
+      ctx.globalAlpha = br * (0.55 + 0.45 * focusT);
+      ctx.drawImage(aurora, -20 + sway - Math.sin(yaw + shot.yaw) * 26, H * 0.02, W + 40, H * 0.6);
+      ctx.globalAlpha = 1;
+    }
+    // horizon haze: a luminous band that swallows the far edge of the sea
+    const g = ctx.createLinearGradient(0, hz - H * 0.2, 0, hz + H * 0.05);
+    g.addColorStop(0, "rgba(120,170,225,0)"); g.addColorStop(0.72, "rgba(120,170,225,0.09)"); g.addColorStop(0.9, "rgba(150,196,240,0.12)"); g.addColorStop(1, "rgba(120,170,225,0)");
+    ctx.fillStyle = g; ctx.fillRect(inset, hz - H * 0.2, lw, H * 0.25);
+    // two slow drifts of mist
+    if (quality > 0) for (let k = 0; k < 2; k++) {
+      const mx = inset + lw * (0.5 + 0.45 * Math.sin(t * 0.00004 * (k + 1) + k * 2.4)), my = hz - H * (0.02 + k * 0.03), rx = lw * 0.38;
+      ctx.save(); ctx.translate(mx, my); ctx.scale(1, 0.09);
+      const m = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      m.addColorStop(0, "rgba(160,200,240,0.09)"); m.addColorStop(0.5, "rgba(160,200,240,0.03)"); m.addColorStop(1, "rgba(160,200,240,0)");
+      ctx.fillStyle = m; ctx.fillRect(-rx, -rx, rx * 2, rx * 2); ctx.restore();
     }
   }
 
@@ -240,7 +329,7 @@ const World = (() => {
   // waves at the edges curl inward as nested arcs with claws of foam along their lips.
   function seaY(layer, x, t) {
     const u = (x - inset) / (W - inset), hz = CAM.cy + pitch * 60, ph = t * 0.00022 * (1 + layer * 0.35) - yaw * (0.25 + layer * 0.12);
-    const edge = Math.pow(Math.abs(u - (0.5 + shot.shift * 0.6)) * 2, 2.4); // 0 at the hollow, 1+ at the edges
+    const edge = Math.pow(Math.abs(u - (0.5 + SHIFT() * 0.6)) * 2, 2.4); // 0 at the hollow, 1+ at the edges
     const swell = Math.sin(u * 9 + ph * 3 + layer) * 0.5 + Math.sin(u * 23 - ph * 5 + layer * 2) * 0.22;
     const rise = layer < 2 ? 0.2 - layer * 0.035 : 0.05 - (layer - 2) * 0.02; // near swells stay low so the great waves stand clear
     return hz - H * (0.015 + layer * 0.012) - edge * H * rise - swell * H * (0.012 + edge * 0.02);
@@ -253,8 +342,8 @@ const World = (() => {
     const lw = W - inset;
     for (let layer = 0; layer < 4; layer++) {
       if (layer === 2) { // the great waves rise between the far swells and the near ones
-        drawGreatCurl(inset + lw * (0.2 - shot.shift * 0.3), hz + H * 0.05, Math.min(H * 0.3, lw * 0.2), t, 1);
-        drawGreatCurl(W - lw * (0.12 - shot.shift * 0.15), hz + H * 0.06, Math.min(H * 0.4, lw * 0.27), t, -1);
+        drawGreatCurl(inset + lw * (0.2 - SHIFT() * 0.3), hz + H * 0.05, Math.min(H * 0.3, lw * 0.2), t, 1);
+        drawGreatCurl(W - lw * (0.12 - SHIFT() * 0.15), hz + H * 0.06, Math.min(H * 0.4, lw * 0.27), t, -1);
       }
       const top = [];
       for (let x = inset - step; x <= W + step; x += step) top.push([x, seaY(layer, x, t)]);
@@ -264,7 +353,7 @@ const World = (() => {
       // flow lines inside the band, in light
       ctx.globalCompositeOperation = "lighter";
       ctx.strokeStyle = rgba(FOAM, 0.22 - layer * 0.03); ctx.lineWidth = 1;
-      for (let k = 1; k <= (layer === 3 ? 14 : 6); k++) {
+      for (let k = 1; k <= (layer === 3 ? [6, 10, 14][quality] : [3, 5, 6][quality]); k++) {
         ctx.beginPath();
         top.forEach(([x, y], i) => { const yy = y + k * (6 + layer * 2) * (layer === 3 ? 1 + k * 0.35 : 1) + Math.sin(x * 0.02 + k + t * 0.0006) * 2; i ? ctx.lineTo(x, Math.min(yy, bottom)) : ctx.moveTo(x, yy); });
         ctx.stroke();
@@ -281,7 +370,7 @@ const World = (() => {
     // rows of small whitecaps across the open sea, bigger as they come nearer
     ctx.globalCompositeOperation = "lighter";
     ctx.strokeStyle = rgba(FOAM, 0.3); ctx.fillStyle = rgba(FOAM, 0.3);
-    for (let row = 2; row <= 8; row += 1.5) {
+    for (let row = 2; row <= 8; row += quality ? 1.5 : 3) {
       const y0 = hz + H * (0.02 + row * row * 0.0045), size = 1.6 + row * 0.9, gap = 46 + row * 16;
       const off = ((t * 0.008 * (0.6 + row * 0.15) - yaw * 60 * row) % gap + gap) % gap;
       for (let n = 0, x = inset - gap + off + (row % 2) * gap * 0.5; x < W + gap; x += gap, n++) {
@@ -294,7 +383,7 @@ const World = (() => {
     }
     // a far peak in the hollow between the waves, a dark silhouette with moonlit snow
     ctx.globalCompositeOperation = "source-over";
-    const px = CAM.cx - (W - inset) * shot.shift * 0.4 + Math.sin(yaw) * 40, pw = Math.min(70, W * 0.05);
+    const px = CAM.cx - (W - inset) * SHIFT() * 0.4 + Math.sin(yaw) * 40, pw = Math.min(70, W * 0.05);
     ctx.fillStyle = rgba(PRUSSIAN, 0.85); ctx.beginPath(); ctx.moveTo(px - pw, hz - H * 0.02); ctx.lineTo(px - pw * 0.18, hz - H * 0.02 - pw * 0.62); ctx.lineTo(px + pw * 0.2, hz - H * 0.02 - pw * 0.6); ctx.lineTo(px + pw, hz - H * 0.02); ctx.fill();
     ctx.fillStyle = rgba(FOAM, 0.55); ctx.beginPath(); ctx.moveTo(px - pw * 0.42, hz - H * 0.02 - pw * 0.34); ctx.lineTo(px - pw * 0.18, hz - H * 0.02 - pw * 0.62); ctx.lineTo(px + pw * 0.2, hz - H * 0.02 - pw * 0.6); ctx.lineTo(px + pw * 0.44, hz - H * 0.02 - pw * 0.32);
     for (let k = 0; k <= 6; k++) ctx.lineTo(px + pw * (0.44 - k * 0.143), hz - H * 0.02 - pw * (0.32 + (k % 2) * 0.08)); ctx.fill();
@@ -359,7 +448,7 @@ const World = (() => {
       ctx.beginPath(); ctx.arc(x + Math.cos(a) * r * 1.7, y + Math.sin(a) * r * 1.7, r * 0.38, 0, 6.283); ctx.fill();
     }
     // spray thrown forward off the lip
-    for (let k = 0; k < 34; k++) {
+    for (let k = 0; k < (quality ? 34 : 14); k++) {
       const j = Math.sin(t * 0.0009 + k * 1.7) * 0.03, u = ((k * 29) % 34) / 34;
       const x = X(0.25 + u * 0.75 + j), y = Y(-1.05 + ((k * 13) % 17) / 22 + u * 0.3);
       ctx.beginPath(); ctx.arc(x, y, 1 + (k % 3) * 1.1, 0, 6.283); ctx.fill();
@@ -391,7 +480,7 @@ const World = (() => {
       ctx.strokeStyle = rgba(FOAM, 0.32 - layer * 0.06); ctx.lineWidth = 1.2; ctx.beginPath(); top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
       // wind ripples follow the crest down the slope
       ctx.strokeStyle = rgba([110, 140, 200], 0.07); ctx.lineWidth = 1;
-      for (let k = 1; k <= 7; k++) {
+      for (let k = 1; k <= [3, 5, 7][quality]; k++) {
         ctx.beginPath();
         top.forEach(([x, y], i) => { const yy = y + k * k * 3.2 + 4 + Math.sin(x * 0.03 + k * 1.3 + layer) * (1 + k * 0.4); i ? ctx.lineTo(x, yy) : ctx.moveTo(x, yy); });
         ctx.stroke();
@@ -428,7 +517,7 @@ const World = (() => {
     for (const b of batches.values()) {
       const col = b.stream ? mix(FILAMENT, STREAM[b.stream].color, 0.55) : FILAMENT;
       const fade = 0.22 + 0.78 * ((b.band + 0.5) / 4), w = b.w / b.n;
-      const passes = mirror ? [[w * 1.2, 0.05 * fade]] : [[w * 4.5, 0.035 * fade], [w * 1.6, 0.11 * fade], [Math.max(0.5, w * 0.55), 0.75 * fade]];
+      const passes = quality ? [[w * 4.5, 0.035 * fade], [w * 1.6, 0.11 * fade], [Math.max(0.5, w * 0.55), 0.75 * fade]] : [[w * 1.8, 0.1 * fade], [Math.max(0.5, w * 0.55), 0.75 * fade]];
       for (const [lw, a] of passes) {
         ctx.strokeStyle = rgba(col, a); ctx.lineWidth = lw; ctx.beginPath();
         for (const pr of b.polys) { ctx.moveTo(pr[0].x, pr[0].y); for (let i = 1; i < pr.length; i++) ctx.lineTo(pr[i].x, pr[i].y); }
@@ -469,7 +558,7 @@ const World = (() => {
       const hq = pr[Math.min(L - 1, Math.floor(head))];
       glowDot(hq.x, hq.y, 3.2 * fade + 1, r.col, 0.9 * fade);
       const end = pr[L - 1];
-      if (d > 0.35) {
+      if (d > 0.35 && !narrow && !underHud(end.x, end.y)) {
         ctx.globalCompositeOperation = "source-over";
         ctx.font = "600 11px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif"; ctx.fillStyle = rgba(r.col, 0.9 * fade);
         ctx.fillText(`${r.symbol} ${r.change >= 0 ? "+" : ""}${r.change.toFixed(2)}%`, end.x + 8, end.y + 4);
@@ -478,10 +567,20 @@ const World = (() => {
     }
   }
 
+  // glows are pre-rendered once per tint and stamped; far cheaper than a gradient per dot per frame
+  const sprites = new Map();
+  function glowSprite(col) {
+    const k = (col[0] >> 3) + "," + (col[1] >> 3) + "," + (col[2] >> 3);
+    let c = sprites.get(k); if (c) return c;
+    c = document.createElement("canvas"); c.width = c.height = 96;
+    const g = c.getContext("2d"), r = g.createRadialGradient(48, 48, 0, 48, 48, 48), w = mix(col, [255, 255, 255], 0.55);
+    r.addColorStop(0, "rgba(255,255,255,1)"); r.addColorStop(0.1, rgba(w, 0.7)); r.addColorStop(0.26, rgba(col, 0.3));
+    r.addColorStop(0.55, rgba(col, 0.07)); r.addColorStop(1, rgba(col, 0));
+    g.fillStyle = r; g.fillRect(0, 0, 96, 96); sprites.set(k, c); return c;
+  }
   function glowDot(x, y, r, col, a) {
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r * 5);
-    g.addColorStop(0, `rgba(255,255,255,${a})`); g.addColorStop(0.22, rgba(col, a * 0.55)); g.addColorStop(1, rgba(col, 0));
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r * 5, 0, 6.283); ctx.fill();
+    const R = r * 5; ctx.globalAlpha = Math.max(0, Math.min(1, a));
+    ctx.drawImage(glowSprite(col), x - R, y - R, R * 2, R * 2); ctx.globalAlpha = 1;
   }
 
   function drawTips(t) {
@@ -497,37 +596,63 @@ const World = (() => {
     }
   }
 
+  // on the Nexus the HUD (net worth, legend, arrivals) sits over the scene; world labels step aside for it
+  function underHud(x, y) {
+    if (!focus || narrow) return focus && narrow && y < H * 0.4;
+    const lw = W - inset;
+    return (x < inset + Math.min(430, lw * 0.42) && y < H * 0.46) || (x > W - 360 && y < H * 0.66);
+  }
+
   function drawLabels() {
     ctx.globalCompositeOperation = "source-over";
     ctx.font = "500 13px 'Segoe UI Variable Text', 'Segoe UI', Inter, sans-serif"; ctx.textAlign = "center"; ctx.shadowColor = "rgba(0,0,0,.9)"; ctx.shadowBlur = 8;
     mains.forEach(g => {
       const p = g.p, q = project(p[0] * 1.25, p[1] + 40, p[2] * 1.25); if (!q) return;
-      const d = depthOf(q.z); if (d < 0.3) return;
-      ctx.fillStyle = rgba(STREAM[g.stream].color, 0.25 + 0.6 * d);
+      const d = depthOf(q.z); if (d < 0.3 || underHud(q.x, q.y)) return;
+      ctx.lineJoin = "round"; ctx.lineWidth = 4; ctx.strokeStyle = "rgba(3,8,18,0.7)"; ctx.strokeText(STREAM[g.stream].label, q.x, q.y); // halo keeps labels readable over foam
+      ctx.fillStyle = rgba(STREAM[g.stream].color, 0.42 + 0.5 * d);
       ctx.fillText(STREAM[g.stream].label, q.x, q.y);
     });
     ctx.textAlign = "start"; ctx.shadowBlur = 0;
   }
 
+  // a tapered, two-pass streak: a wide faint halo under a thin bright core
+  function streak(pts, col, w, a) {
+    const n = pts.length; if (n < 2) return;
+    ctx.lineCap = "round";
+    for (let i = 1; i < n; i++) {
+      const f = i / n, e = f * f * (3 - 2 * f); // smoothstep taper
+      ctx.strokeStyle = rgba(col, e * a * 0.16); ctx.lineWidth = e * w * 3.4;
+      ctx.beginPath(); ctx.moveTo(pts[i - 1].x, pts[i - 1].y); ctx.lineTo(pts[i].x, pts[i].y); ctx.stroke();
+      ctx.strokeStyle = rgba(mix(col, [255, 255, 255], f * 0.6), e * a); ctx.lineWidth = Math.max(0.4, e * w);
+      ctx.beginPath(); ctx.moveTo(pts[i - 1].x, pts[i - 1].y); ctx.lineTo(pts[i].x, pts[i].y); ctx.stroke();
+    }
+  }
+
   function drawComets(dt) {
     ctx.globalCompositeOperation = "lighter";
+    const keep = [12, 20, 30][quality];
     for (let k = comets.length - 1; k >= 0; k--) {
       const c = comets[k]; c.t += dt / 1000 / c.dur;
       const e = 1 - Math.pow(1 - Math.min(c.t, 1), 3), tp = c.tip.p;
       const p = [c.from[0] + (tp[0] - c.from[0]) * e, c.from[1] + (tp[1] - c.from[1]) * e, c.from[2] + (tp[2] - c.from[2]) * e];
       const q = project(...p);
-      if (q) c.trail.push(q); if (c.trail.length > 16) c.trail.shift();
-      for (let i = 1; i < c.trail.length; i++) {
-        const f = i / c.trail.length;
-        ctx.strokeStyle = rgba(c.col, f * 0.85); ctx.lineWidth = f * 2.6;
-        ctx.beginPath(); ctx.moveTo(c.trail[i - 1].x, c.trail[i - 1].y); ctx.lineTo(c.trail[i].x, c.trail[i].y); ctx.stroke();
+      if (q) c.trail.push(q); if (c.trail.length > keep) c.trail.shift();
+      streak(c.trail, c.col, 2.8, 0.9);
+      if (q) {
+        glowDot(q.x, q.y, 2.6, c.col, 0.95);
+        if (quality > 1 && embers.length < 80) embers.push({ x: q.x, y: q.y, vx: (Math.random() - 0.5) * 0.8, vy: Math.random() * 0.6, life: 1, col: c.col });
       }
-      if (q) glowDot(q.x, q.y, 2.4, c.col, 0.95);
       if (c.t >= 1) {
         comets.splice(k, 1);
         const tq = project(...tp); if (tq) sparks.push({ x: tq.x, y: tq.y, r: 0, col: c.col });
         pulses.push(makePulse(c.tip, c.item, c.col, { ...c.opts, speed: (c.opts.speed || 1.6) * (reduced ? 0.5 : 1) }));
       }
+    }
+    for (let k = embers.length - 1; k >= 0; k--) {
+      const m = embers[k], s = dt / 16.7; m.x += m.vx * s; m.y += m.vy * s; m.life -= 0.04 * s;
+      if (m.life <= 0) { embers.splice(k, 1); continue; }
+      ctx.fillStyle = rgba(m.col, m.life * 0.6); ctx.fillRect(m.x, m.y, 1.4, 1.4);
     }
   }
   const sparks = [];
@@ -539,10 +664,7 @@ const World = (() => {
       const p = pulses[k]; p.i += p.speed * step;
       const idx = Math.min(p.path.length - 1, p.i | 0), q = project(...p.path[idx]);
       if (q) { p.trail.push(q); if (p.trail.length > 10) p.trail.shift(); }
-      for (let i = 1; i < p.trail.length; i++) {
-        const f = i / p.trail.length; ctx.strokeStyle = rgba(p.col, f * 0.6); ctx.lineWidth = f * p.size * 1.3;
-        ctx.beginPath(); ctx.moveTo(p.trail[i - 1].x, p.trail[i - 1].y); ctx.lineTo(p.trail[i].x, p.trail[i].y); ctx.stroke();
-      }
+      streak(p.trail, p.col, p.size * 1.2, 0.7);
       if (q) glowDot(q.x, q.y, p.size, p.col, 0.9);
       if (idx >= p.path.length - 1) { pulses.splice(k, 1); bloom = 1; waves.push({ r: 0, col: p.col }); onArrive(p); }
     }
@@ -563,9 +685,9 @@ const World = (() => {
     bloom *= 0.95;
     const base = project(0, 0, 0);
     if (base) {
-      const b = ctx.createRadialGradient(base.x, base.y, 0, base.x, base.y, 130 + bloom * 90);
-      b.addColorStop(0, `rgba(215,238,255,${0.16 + bloom * 0.4})`); b.addColorStop(1, "rgba(215,238,255,0)");
-      ctx.fillStyle = b; ctx.beginPath(); ctx.arc(base.x, base.y, 240, 0, 6.283); ctx.fill();
+      const R = 190 + bloom * 120, pk = 0.12 + bloom * 0.3, b = ctx.createRadialGradient(base.x, base.y, 0, base.x, base.y, R);
+      b.addColorStop(0, `rgba(215,238,255,${pk})`); b.addColorStop(0.25, `rgba(190,224,255,${pk * 0.5})`); b.addColorStop(0.6, `rgba(170,210,250,${pk * 0.14})`); b.addColorStop(1, "rgba(170,210,250,0)");
+      ctx.fillStyle = b; ctx.fillRect(base.x - R, base.y - R, R * 2, R * 2);
     }
   }
 
@@ -600,20 +722,49 @@ const World = (() => {
     return best;
   }
 
+  // A veil keeps copy legible: on every screen except the Nexus the scene is dimmed under the
+  // glass panels, strongest on the content side, and the Nexus keeps a light vignette for its HUD.
+  function drawVeil() {
+    ctx.globalCompositeOperation = "source-over";
+    const calm = 1 - focusT, lw = W - inset;
+    if (calm > 0.01) {
+      const g = ctx.createLinearGradient(inset, 0, W, 0);
+      g.addColorStop(0, `rgba(3,6,14,${0.5 * calm})`); g.addColorStop(0.55, `rgba(3,6,14,${0.34 * calm})`); g.addColorStop(1, `rgba(3,6,14,${0.18 * calm})`);
+      ctx.fillStyle = g; ctx.fillRect(inset, 0, lw, H);
+    }
+    if (focusT > 0.01) {
+      const r = ctx.createRadialGradient(inset + lw * 0.12, H * 0.16, 0, inset + lw * 0.12, H * 0.16, Math.max(lw, H) * 0.5);
+      r.addColorStop(0, `rgba(2,5,12,${0.42 * focusT})`); r.addColorStop(1, "rgba(2,5,12,0)");
+      ctx.fillStyle = r; ctx.fillRect(inset, 0, lw, H);
+    }
+  }
+
   function loop(now) {
-    requestAnimationFrame(loop);
-    if (document.hidden) { last = now; return; }
+    raf = 0;
+    if (document.hidden) return; // visibilitychange wakes us again
+    const still = reduced && !moving && !drag && !dirty;
+    if (still) return; // static scene: nothing changed, nothing to draw
+    raf = requestAnimationFrame(loop);
+    // pacing: backdrop screens run at 30fps, an unfocused window at ~10fps, lite mode at 30fps
+    const gap = blurred ? 100 : (!focus && !moving) || quality === 0 ? 33 : 0;
+    if (gap && now - lastDraw < gap - 3) return;
+    const t0 = performance.now(), dt = Math.min(64, now - last); last = now; lastDraw = now;
+    dirty = false;
     frame++;
-    if (!focus && !moving && frame % 2) return; // half rate while it's only a still backdrop
-    const dt = Math.min(64, now - last); last = now;
+    // frame governor: judge the real frame interval at full pacing, step quality down if it sags
+    if (!pinned && !reduced && !gap && quality > 0 && frame > 30) {
+      ema += (dt - ema) * 0.06;
+      if (ema > 25) { if (++slow > 60) { slow = 0; ema = 16; setQuality(quality - 1); return; } } else slow = Math.max(0, slow - 2);
+    }
+    focusT += ((focus ? 1 : 0) - focusT) * (reduced ? 1 : Math.min(1, dt / 420));
     steer(dt);
-    if (!drag) yaw += yawVel * dt / 1000 * (focus ? 1 : 0.6);
-    // the camera leans slightly toward the pointer for parallax
-    const targetPitch = focus && !reduced ? ((mouse.y / H) - 0.5) * 0.5 : 0;
-    pitch += (targetPitch - pitch) * 0.04;
+    if (!drag && !reduced) yaw += YAW_SPEED * dt / 1000 * (focus ? 1 : 0.6);
+    const targetPitch = focus && !reduced ? ((mouse.y / H) - 0.5) * 0.5 : 0; // the camera leans toward the pointer
+    pitch += (targetPitch - pitch) * (reduced ? 0 : 0.04);
     cosY = Math.cos(yaw + shot.yaw); sinY = Math.sin(yaw + shot.yaw);
     ctx.clearRect(0, 0, W, H);
     drawStars(now);
+    drawAtmosphere(now);
     drawMeteors(dt);
     drawSea(now);
     drawDunes(now, false); // the crest the tree grows from
@@ -624,14 +775,19 @@ const World = (() => {
     drawComets(dt);
     drawPulses(dt);
     drawDunes(now, true);  // nearer dunes pass in front of the roots
+    drawVeil();
     drawTooltip();
-    if (focus && Math.random() < 0.03) pulseFrom(STREAMS[(Math.random() * STREAMS.length) | 0].key, null, { quiet: true, size: 1.8 });
-    if (!focus && Math.random() < 0.012) pulseFrom(STREAMS[(Math.random() * STREAMS.length) | 0].key, null, { quiet: true, size: 1.5 });
+    if (!reduced) {
+      if (focus && Math.random() < 0.03) pulseFrom(STREAMS[(Math.random() * STREAMS.length) | 0].key, null, { quiet: true, size: 1.8 });
+      if (!focus && Math.random() < 0.012) pulseFrom(STREAMS[(Math.random() * STREAMS.length) | 0].key, null, { quiet: true, size: 1.5 });
+    }
+    // lite mode under load: if drawing alone eats the budget, trim immediately
+    if (!pinned && quality > 0 && performance.now() - t0 > 40 && ++slow > 20) { slow = 0; setQuality(quality - 1); }
   }
 
   function placeCamera() {
     CAM.dist = shot.dist * (focus ? zoom : 1); CAM.height = shot.height;
-    CAM.cx = inset + (W - inset) * (0.5 + shot.shift);
+    CAM.cx = inset + (W - inset) * (0.5 + SHIFT());
   }
 
   // ease the camera toward the current screen's shot; critically damped, so it never overshoots
@@ -651,7 +807,7 @@ const World = (() => {
   function travel(view) {
     const next = SHOTS[view] || SHOTS.overview;
     if (next === aim) return;
-    aim = next; moving = true;
+    aim = next; moving = true; wake();
     if (view !== "nexus") zoom = 1;
     // a surge of light runs down the tree as the camera moves
     if (!reduced && tips.length) for (let i = 0; i < 5; i++) setTimeout(() => pulseFrom(STREAMS[(Math.random() * STREAMS.length) | 0].key, null, { quiet: true, size: 2.6, speed: 2.4 }), i * 90);
@@ -659,7 +815,7 @@ const World = (() => {
 
   function setInset(px) { if (px !== inset) { inset = px; if (W) resize(); } }
 
-  function setFocus(on) { focus = on; document.body.classList.toggle("nexus", on); moving = true; }
+  function setFocus(on) { focus = on; document.body.classList.toggle("nexus", on); moving = true; wake(); }
 
-  return { init, setData, pulseFrom, setFocus, travel, setInset, STREAMS };
+  return { init, setData, pulseFrom, setFocus, travel, setInset, STREAMS, setQuality, get quality() { return quality; } };
 })();
