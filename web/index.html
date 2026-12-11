@@ -3,83 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fermin Terminal</title>
-<link rel="preload" href="/static/fonts/PublicSans-wght.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="preload" href="/static/fonts/JetBrainsMono-wght.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="/static/app.css">
-<link rel="stylesheet" href="/static/styles.css">
+<meta name="color-scheme" content="dark">
+<title>Ferminal</title>
+<link rel="stylesheet" href="/static/ferminal.css">
 <link rel="icon" href="/static/icon.png">
 </head>
 <body>
 <canvas id="world-bg" class="world" aria-hidden="true"></canvas>
-<canvas id="world-fx" class="world fx" aria-label="Nexus: the tree of your finances. Drag or use the arrow keys to orbit, click a light to open it."></canvas>
+<canvas id="world-fx" class="world fx" aria-label="The tree of your finances. Drag or use the arrow keys to turn it, click a light to open it."></canvas>
 <div class="app">
-  <!-- Icon rail, 56px. Each screen is marked by its own digit key; the 1px accent bar on the rail's edge is the selection. -->
-  <nav class="rail" id="rail" aria-label="Screens">
-    <a class="rail-mark" href="#nexus" data-view="nexus" aria-label="Fermin Terminal, Nexus">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <path d="M12 21V8.5"/><path d="M12 8.5 9.6 4.2M12 8.5l2.4-4.3"/><path d="M12 12.5 7.4 9.6 4.6 8.4M12 12.5l4.6-2.9 2.8-1.2"/><path d="M12 15.5 6.4 13.4 3.8 13.8M12 15.5l5.6-2.1 2.6.4"/><path d="M8.5 21h7"/>
-        <g fill="currentColor" stroke="none"><circle cx="9.6" cy="4.2" r="1.3"/><circle cx="14.4" cy="4.2" r="1.3"/><circle cx="4.6" cy="8.4" r="1.3"/><circle cx="19.4" cy="8.4" r="1.3"/><circle cx="3.8" cy="13.8" r="1.3"/><circle cx="20.2" cy="13.8" r="1.3"/></g>
-      </svg>
-      <span class="rail-word" aria-hidden="true">Fermin Terminal</span>
-    </a>
-    <div class="rail-group">
-      <a class="rail-item" href="#nexus" data-view="nexus" aria-label="Nexus"><b>1</b><span class="tip">Nexus</span></a>
-      <a class="rail-item" href="#overview" data-view="overview" aria-label="Overview"><b>2</b><span class="tip">Overview</span></a>
-    </div>
-    <div class="rail-group">
-      <a class="rail-item" href="#portfolio" data-view="portfolio" aria-label="Portfolio"><b>3</b><span class="tip">Portfolio</span></a>
-      <a class="rail-item" href="#forecast" data-view="forecast" aria-label="Forecast"><b>4</b><span class="tip">Forecast</span></a>
-      <a class="rail-item" href="#cashflow" data-view="cashflow" aria-label="Cash flow"><b>5</b><span class="tip">Cash flow</span></a>
-    </div>
-    <div class="rail-group">
-      <a class="rail-item" href="#markets" data-view="markets" aria-label="Markets"><b>6</b><span class="tip">Markets</span></a>
-      <a class="rail-item" href="#news" data-view="news" aria-label="Newswire"><b>7</b><span class="tip">Newswire</span></a>
-      <a class="rail-item" href="#research" data-view="research" aria-label="Research desk"><b>8</b><span class="tip">Research desk</span></a>
-    </div>
-    <div class="rail-foot">
-      <a class="rail-item" href="#settings" data-view="settings" aria-label="Connect accounts"><b>9</b><span class="tip">Connect accounts</span></a>
-      <button id="refresh" class="rail-item" type="button" aria-label="Refresh all sources"><b class="glyph" aria-hidden="true">&#8635;</b><span class="tip lbl">Refresh</span></button>
-    </div>
-    <i class="rail-bar" aria-hidden="true"></i>
-  </nav>
-
-  <header class="topbar">
-    <span class="wordmark">Fermin Terminal</span>
+  <header class="top">
+    <a class="mark" href="#nexus" data-view="nexus" aria-label="Ferminal, back to the beginning">Ferminal</a>
     <form id="cmd" class="cmd" autocomplete="off" role="search">
-      <label class="cmd-field">
-        <span class="prompt" aria-hidden="true">/</span>
-        <input id="cmd-input" placeholder="Ticker or command: NVDA, NEWS, WHATIF" spellcheck="false" aria-label="Ticker or command">
-      </label>
+      <input id="cmd-input" spellcheck="false" aria-label="A ticker, a command, or a what-if question">
     </form>
     <div class="status">
-      <span id="mkt-status" class="pill">Market</span>
-      <span class="clock num"><span id="clock">--:--:--</span> ET</span>
-      <button id="update-btn" class="btn hidden" type="button"><i class="dot" aria-hidden="true"></i><span class="lbl">Update ready</span></button>
+      <button id="update-btn" class="btn update hidden" type="button"></button>
+      <span id="session" class="session"></span>
+      <span id="clock" class="clock num"></span>
+      <button id="refresh" class="btn text" type="button">Refresh</button>
+      <a class="btn text acct-link" href="#accounts" data-view="accounts">Accounts</a>
     </div>
   </header>
 
-  <div class="tape" aria-label="Market tape"><div id="tape" class="tape-inner"></div></div>
+  <main id="view" class="canvas" tabindex="-1"></main>
 
-  <main id="view" class="canvas live" tabindex="-1"></main>
-
-  <!-- phone: the rail folds into a bottom bar of five destinations; the rest sit under More -->
-  <nav class="bottom-bar" id="bottom-bar" aria-label="Screens">
-    <a href="#nexus" data-view="nexus"><b>1</b><span>Nexus</span></a>
-    <a href="#overview" data-view="overview"><b>2</b><span>Overview</span></a>
-    <a href="#portfolio" data-view="portfolio"><b>3</b><span>Portfolio</span></a>
-    <a href="#forecast" data-view="forecast"><b>4</b><span>Forecast</span></a>
-    <button type="button" id="more-btn" aria-expanded="false" aria-controls="more-sheet"><b>+</b><span>More</span></button>
+  <!-- the reel: the journey's six chapters in order. Digit keys 1 to 6 jump; [ and ] step. -->
+  <nav class="reel" id="reel" aria-label="Chapters">
+    <a href="#nexus" data-view="nexus"><span class="rn">I</span><span class="rl">Now</span></a>
+    <a href="#holdings" data-view="holdings"><span class="rn">II</span><span class="rl">Holdings</span></a>
+    <a href="#cash" data-view="cash"><span class="rn">III</span><span class="rl">Cash</span></a>
+    <a href="#future" data-view="future"><span class="rn">IV</span><span class="rl">Future</span></a>
+    <a href="#markets" data-view="markets"><span class="rn">V</span><span class="rl">Markets</span></a>
+    <a href="#research" data-view="research"><span class="rn">VI</span><span class="rl">Research</span></a>
+    <i class="bead" aria-hidden="true"></i>
   </nav>
-  <div class="more-sheet hidden" id="more-sheet" role="dialog" aria-modal="true" aria-label="More screens">
-    <a href="#cashflow" data-view="cashflow"><b>5</b>Cash flow</a>
-    <a href="#markets" data-view="markets"><b>6</b>Markets</a>
-    <a href="#news" data-view="news"><b>7</b>Newswire</a>
-    <a href="#research" data-view="research"><b>8</b>Research desk</a>
-    <a href="#settings" data-view="settings"><b>9</b>Connect accounts</a>
-  </div>
 </div>
 
+<div id="cut" class="cut" aria-hidden="true"></div>
 <div id="scrim" class="scrim hidden"></div>
 <aside id="drawer" class="drawer hidden" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
   <div class="drawer-head"><div id="drawer-title"></div><button class="icon-btn" id="drawer-close" type="button" aria-label="Close"><span aria-hidden="true">&#215;</span></button></div>

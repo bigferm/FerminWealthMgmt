@@ -18,7 +18,7 @@ def start() -> None:
     for key, agent in AGENTS.items():
         _sched.add_job(agent.run, "interval", minutes=max(5, config.AGENT_INTERVALS.get(key, 360)),
                        id=f"agent-{key}", coalesce=True, max_instances=1)
-    _sched.add_job(lambda: (portfolio.refresh(), portfolio.snapshot()), "interval", hours=6,
+    _sched.add_job(portfolio.snapshot, "interval", hours=6,  # recomputes; screens keep the old numbers meanwhile
                    id="snapshot", coalesce=True)
     _sched.start()
     log.info("scheduler started with %d jobs", len(_sched.get_jobs()))

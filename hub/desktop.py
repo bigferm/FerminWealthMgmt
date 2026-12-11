@@ -1,4 +1,4 @@
-"""Fermin Terminal as a desktop app: starts the hub in the background and shows it in its own
+"""Ferminal as a desktop app: starts the hub in the background and shows it in its own
 native window (Microsoft Edge WebView2 through pywebview), with no browser around it.
 
     .venv/Scripts/pythonw.exe -m hub.desktop     (what the Desktop / Start menu shortcut runs)
@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TITLE = "Fermin Terminal"
+TITLE = "Ferminal"
 
 
 log = logging.getLogger("desktop")
@@ -126,7 +126,7 @@ def _edge_window(url: str) -> None:
 
 def main():
     _quiet_console()
-    log.info("---- launching Fermin Terminal (python %s, %s)", sys.version.split()[0], sys.executable)
+    log.info("---- launching Ferminal (python %s, %s)", sys.version.split()[0], sys.executable)
     os.chdir(ROOT)
     from . import config
     from .app import app
