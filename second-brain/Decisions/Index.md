@@ -9,3 +9,4 @@ Back to [[Home]].
 - [[Decisions/2026-12-11 Alerts dedupe and manual assets rollup]]
 - [[Decisions/2026-12-11 UI polish and command aliases]]
 - [[Decisions/2026-12-11 Market data fails fast and serves stale]]
+- [[Decisions/2026-12-11 Navigation sections and colon commands]]

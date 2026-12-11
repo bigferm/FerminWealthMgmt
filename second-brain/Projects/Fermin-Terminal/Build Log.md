@@ -67,3 +67,9 @@ Verified at 1440x900, 1024x768 and 390x844 on all 11 screens with no console err
 - New `hub/market/resilience.py` (circuit breaker, hard-timeout and parallel helpers), `hub/market/status_api.py` (`GET /api/market/status`, lead registers it, lines in the doc). Rewrote `cache.py` (stale-while-revalidate), `quotes.py` (batched, time-boxed, breaker-guarded, last-good then demo fallback) and `news.py` (parallel feeds with timeouts). `config.py` gained `HUB_YF_*`, `HUB_CACHE_*`, `HUB_NEWS_TIMEOUT`. One line in `forecast.py` (`history_source`). `hub/app.py` and `web/` untouched.
 - Cold heatmap with Yahoo blocked: 28 s to 8 s on the first call, then instant while the breaker is open; history 2 s to 1.4 s then instant.
 - 21 new tests in `tests/test_market_resilience.py`; full suite 153 pass. Docs: [[Projects/Fermin-Terminal/Market-Data-Resilience]], [[Decisions/2026-12-11 Market data fails fast and serves stale]].
+
+## 2026-12-11 (brief, alerts, rebalance, assets, health screens)
+- New front-end files `web/brief.js`, `alerts.js`, `rebalance.js`, `assets.js` (plus CSS in `screens.css`); `app.js` got small hooks only: rail order, `:command` scheme, manual-account fixes, background refresh mode, Connect sync panel. Docs: [[Projects/Fermin-Terminal/Frontend-Screens]], decision [[Decisions/2026-12-11 Navigation sections and colon commands]]. Screenshots: `attachments/brief-screen-2026-12-11.png`, `rebalance-whatif-2026-12-11.png`, `alerts-panel-2026-12-11.png`.
+- Rail grouped into five sections (15 screens); bell + health dot in the top bar; alerts polled every 2 minutes in place.
+- Fixed: Overview/Markets re-rendered every 2 minutes and flashed skeletons; DEMO pill vanished once manual accounts existed; Portfolio showed a duplicate tag for manual accounts.
+- Verified with Playwright at 1440x900, 1024x768 and 390x844 on demo data (seeded manual assets, brief, alert rule, targets); no console errors; 157 tests pass (4 new static tests).

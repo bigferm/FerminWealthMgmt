@@ -24,7 +24,7 @@ const pct = v => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
 const cls = v => (v >= 0 ? "up" : "down");
 const ago = ts => { const s = (Date.now() - ts) / 1000; return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`; };
 const every = m => m < 60 ? `every ${m} min` : m === 60 ? "hourly" : m === 720 ? "twice a day" : m === 1440 ? "daily" : m % 1440 === 0 ? `every ${m / 1440} days` : `every ${+(m / 60).toFixed(1)} hours`;
-const VIEW_ORDER = ["nexus", "overview", "portfolio", "markets", "screener", "news", "research", "cashflow", "forecast", "plays", "settings"];
+const VIEW_ORDER = ["nexus", "overview", "portfolio", "cashflow", "assets", "rebalance", "markets", "screener", "news", "research", "forecast", "plays", "brief", "alerts", "settings"]; // rail order; keys 1-9 then 0 open the first ten
 // Editorial screen heading: index numeral, oversized title whose letters rise in, one quiet line under it
 const vhead = (title, sub = "") => `<header class="vh"><span class="vh-n num">${String(VIEW_ORDER.indexOf(state.view) + 1).padStart(2, "0")}</span>
   <h1 aria-label="${esc(title)}">${(() => { let i = 0; return title.split(" ").map(w => `<span class="w" aria-hidden="true">${[...w].map(c => `<span style="--c:${i++}">${esc(c)}</span>`).join("")}</span>`).join(" "); })()}</h1>
@@ -53,7 +53,7 @@ const friendly = e => {
 };
 // Empty state: say what is missing, then offer the next step
 const emptyBlock = (title, text, cta = "") => `<div class="empty"><p><b>${esc(title)}</b></p>${text ? `<p class="dim">${text}</p>` : ""}${cta}</div>`;
-const isDemo = s => !!s && s.accounts.length > 0 && s.accounts.every(a => a.source === "demo");
+const isDemo = s => { const r = s ? s.accounts.filter(a => a.source !== "manual") : []; return r.length > 0 && r.every(a => a.source === "demo"); }; // manual items never make real data look demo
 const store = {
   get: k => { try { return localStorage.getItem(k); } catch (_) { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch (_) {} },
@@ -100,12 +100,14 @@ function moveGlider() {
   g.style.transform = `translateY(${a.offsetTop}px)`; g.style.height = a.offsetHeight + "px";
 }
 
-// Commands are whole words. Single letters and short words that are also tickers (F, N, AI) are not commands:
-// type them as a ticker, or put $ in front of any ticker that is also a command (for example $CASH).
+// Command scheme: type a ticker (NVDA) to open a quote, or put ":" in front for a command (:brief, :res, :cash).
+// A few long, unambiguous words also work bare (NEWS, BRIEF, REBAL). Words that are real tickers (RES, CASH, HOME, TREE, LINK...) need the colon.
 const COMMANDS = { NEWS: "news", SCREEN: "screener", EQS: "screener", PORT: "portfolio", PF: "portfolio", MKT: "markets", WEI: "markets",
   NEXUS: "nexus", TREE: "nexus", RES: "research", CASH: "cashflow", FCST: "forecast", FORECAST: "forecast", PLAYS: "plays", MONEY: "plays",
-  ADV: "plays", HOME: "overview", OVERVIEW: "overview", CONN: "settings", CONNECT: "settings", LINK: "settings", HELP: "help" };
-$("#cmd-list").innerHTML = ["NEWS", "SCREEN", "PORT", "MKT", "RES", "CASH", "FCST", "PLAYS", "CONNECT", "TREE", "HELP"].map(c => `<option value="${c}">`).join("");
+  ADV: "plays", HOME: "overview", OVERVIEW: "overview", CONN: "settings", CONNECT: "settings", LINK: "settings", HELP: "help",
+  BRIEF: "brief", ALERTS: "alerts", ALERT: "alerts", REBAL: "rebalance", REBALANCE: "rebalance", ASSETS: "assets", HEALTH: "settings" };
+const BARE_OK = new Set(["NEWS", "SCREEN", "PORT", "MKT", "NEXUS", "FCST", "FORECAST", "PLAYS", "OVERVIEW", "CONNECT", "BRIEF", "ALERTS", "REBAL", "ASSETS"]);
+$("#cmd-list").innerHTML = ["BRIEF", "ALERTS", "REBAL", "ASSETS", "NEWS", "SCREEN", "PORT", "MKT", "RES", "CASH", "FCST", "PLAYS", "CONNECT", "TREE", "HELP"].map(c => `<option value=":${c}">`).join("");
 const TICKER = /^[A-Z0-9.^=-]{1,12}$/;
 
 $("#cmd").addEventListener("submit", e => {
@@ -113,8 +115,10 @@ $("#cmd").addEventListener("submit", e => {
   let v = $("#cmd-input").value.trim().toUpperCase().replace(/\s+GO$/, "");
   if (!v) return;
   const forceTicker = v.startsWith("$"); if (forceTicker) v = v.slice(1).trim();
-  if (!forceTicker && COMMANDS[v]) { clear(); return v === "HELP" ? showHelp() : go(COMMANDS[v]); }
-  if (!TICKER.test(v)) { toast(`"${v.slice(0, 20)}" is not a ticker or command. Try NVDA, NEWS or press ? for help.`); return; }
+  const colon = v.startsWith(":"); if (colon) v = v.slice(1).trim();
+  if (colon) { if (!COMMANDS[v]) { toast(`Unknown command ":${v.slice(0, 20)}". Try :brief, :alerts, :rebal, :assets or press ? for the list.`); return; } clear(); return v === "HELP" ? showHelp() : go(COMMANDS[v]); }
+  if (!forceTicker && BARE_OK.has(v)) { clear(); return go(COMMANDS[v]); }
+  if (!TICKER.test(v)) { toast(`"${v.slice(0, 20)}" is not a ticker or command. Try NVDA, :brief or press ? for help.`); return; }
   clear(); openQuote(v);
   function clear() { $("#cmd-input").value = ""; $("#cmd-input").blur(); }
 });
@@ -126,8 +130,8 @@ document.addEventListener("keydown", e => {
   if (e.key === "/") { e.preventDefault(); $("#cmd-input").focus(); return; }
   if (e.key === "?") { e.preventDefault(); showHelp(); return; }
   if (e.key === "Escape") closeDrawer();
-  const links = [...document.querySelectorAll("#rail a")], k = "1234567890".indexOf(e.key); // 1-9 then 0; C opens Connect accounts
-  if (k >= 0 && k < links.length - 1) go(links[k].dataset.view); else if (e.key.toLowerCase() === "c") go("settings");
+  const links = [...document.querySelectorAll("#rail a")], k = "1234567890".indexOf(e.key); // 1-9 then 0 open the first ten rail items; C opens Connect accounts; A toggles alerts
+  if (k >= 0 && k < links.length) go(links[k].dataset.view); else if (e.key.toLowerCase() === "c") go("settings");
 });
 $("#rail").addEventListener("click", e => { const a = e.target.closest("a[data-view]"); if (a) { e.preventDefault(); go(a.dataset.view); } });
 $("#refresh").addEventListener("click", async () => {
@@ -141,6 +145,7 @@ $("#drawer-close").addEventListener("click", closeDrawer);
 let drawerOpener = null;
 function openDrawerShell() {
   const d = $("#drawer");
+  window.Alerts?.close(false);
   if (d.classList.contains("hidden")) drawerOpener = document.activeElement;
   d.classList.remove("hidden");
   $("#drawer-close").focus({ preventScroll: true });
@@ -167,12 +172,14 @@ function showHelp() {
   const sc = document.createElement("div"); sc.className = "scrim";
   sc.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="help-t"><h2 id="help-t">Keyboard shortcuts <button class="ghost small" type="button" id="help-x" aria-label="Close shortcuts">Close</button></h2>
     <dl class="keys">
-      <dt>${k("1")} to ${k("9")}, ${k("0")}</dt><dd>Switch screen, in the order of the left menu</dd>
+      <dt>${k("1")} to ${k("9")}, ${k("0")}</dt><dd>Switch screen, in the order of the left menu (first ten)</dd>
       <dt>${k("C")}</dt><dd>Connect accounts</dd>
+      <dt>${k("A")}</dt><dd>Open or close the alerts panel (the bell)</dd>
       <dt>${k("/")}</dt><dd>Jump to the command bar</dd>
       <dt>Ticker, then ${k("Enter")}</dt><dd>Open a quote, for example NVDA</dd>
-      <dt>${k("$")}+ticker</dt><dd>Force a quote when the ticker is also a command, for example $CASH</dd>
-      <dt>NEWS, SCREEN, PORT, MKT, RES, CASH, FCST, PLAYS, CONNECT</dt><dd>Commands for the matching screens</dd>
+      <dt>${k(":")}+command</dt><dd>Run a command: <b>:brief :alerts :rebal :assets :news :screen :port :mkt :res :cash :fcst :plays :connect :tree :help</b></dd>
+      <dt>BRIEF, REBAL, NEWS&hellip;</dt><dd>Long unambiguous commands also work without the colon. Short words that are real tickers (RES, CASH, HOME) need it</dd>
+      <dt>${k("$")}+ticker</dt><dd>Force a quote when a ticker is also a command, for example $CASH</dd>
       <dt>${k("&larr;")} ${k("&rarr;")} ${k("Home")} ${k("End")}</dt><dd>Read values on a focused chart</dd>
       <dt>${k("Esc")}</dt><dd>Close the quote panel or a dialog</dd>
       <dt>${k("?")}</dt><dd>Show this list</dd>
@@ -259,7 +266,7 @@ function wireWelcome(root) {
 const TOUR = [
   { view: "nexus", t: "Nexus", b: "Your finances as a living tree. Each branch is a stream: holdings, markets, news, research, side income and cash. Click any light to open it." },
   { view: "overview", t: "Overview", b: "Net worth, today's move and the few things worth a look, all on one screen." },
-  { view: null, t: "Command bar", b: "Press / and type a ticker such as NVDA for a quote, or a word like NEWS or FCST to jump to a screen." },
+  { view: null, t: "Command bar", b: "Press / and type a ticker such as NVDA for a quote, or a colon and a word such as :brief or :rebal to jump to a screen." },
   { view: "forecast", t: "Forecast", b: "A range of outcomes for your money, never a promise. Change the horizon and monthly savings to see it move." },
   { view: "plays", t: "Money Plays", b: "Ranked ways to earn, save or keep more, sized to your own numbers." },
   { view: "settings", t: "Connect accounts", b: "Link Robinhood, Schwab or a bank, or upload a CSV. Every connection is read-only." },
@@ -334,12 +341,14 @@ views.overview = async () => {
 };
 
 function drawAllocation(s) {
-  const sl = s.allocation.map((a, i) => ({ value: a.value, label: a.label, color: Charts.PALETTE[i % 8] }));
+  const colors = s.allocation.map((a, i) => a.key === "manual" ? "#7a8696" : Charts.PALETTE[i % 8]); // manual assets get a quiet slate
+  const sl = s.allocation.map((a, i) => ({ value: a.value, label: a.label, color: colors[i] }));
   Charts.donut($("#alloc"), sl, { center: usd(s.assets / 1000) + "k", label: "Allocation by asset class" });
-  $("#alloc-legend").innerHTML = s.allocation.map((a, i) => `<div><i style="background:${Charts.PALETTE[i % 8]}"></i><span>${esc(a.label)}</span><span class="num dim">${a.pct.toFixed(1)}%</span><span class="num">${usd(a.value)}</span></div>`).join("");
+  $("#alloc-legend").innerHTML = s.allocation.map((a, i) => `<div><i style="background:${colors[i]}"></i><span>${esc(a.label)}</span><span class="num dim">${a.pct.toFixed(1)}%</span><span class="num">${usd(a.value)}</span></div>`).join("");
 }
 
 function holdingsTable(rows) {
+  if (!rows.length) return emptyBlock("No stock or fund holdings yet", "Manual assets and bank balances are shown under their accounts. Connect a broker to see positions here.", '<a class="ghost" href="#settings">Connect an account</a>');
   return `<table><caption class="sr">Holdings</caption><thead><tr><th scope="col">Symbol</th><th scope="col">Name</th><th class="r">Qty</th><th class="r">Value</th><th class="r">Day</th><th class="r">Gain</th><th class="r">Weight</th><th>Held at</th></tr></thead><tbody>
   ${rows.map(h => `<tr class="click" data-sym="${esc(h.symbol)}"><td class="sym">${esc(h.symbol)}</td><td>${esc(h.name)}</td><td class="r num">${h.quantity.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td><td class="r num">${usd(h.value)}</td>
   <td class="r num ${cls(h.day_change_pct)}">${pct(h.day_change_pct)}</td><td class="r num ${cls(h.gain)}">${usd(h.gain)} <span class="small">${pct(h.gain_pct)}</span></td>
@@ -361,7 +370,7 @@ views.portfolio = async () => {
     </div>
     ${Object.entries(groups).map(([inst, accts]) => `
       <div class="panel"><h2 class="panel-h">${esc(inst)}</h2>
-      ${accts.map(a => `<div style="margin-bottom:var(--s-3)"><div class="list-row"><span><b>${esc(a.name)}</b> <span class="tag">${esc(a.type)}</span>${a.source === "demo" ? '<span class="tag">demo</span>' : `<span class="tag">${esc(a.source)}</span>`}</span><span class="num ${a.balance < 0 ? "down" : ""}">${usd(a.balance, 2)}</span></div>
+      ${accts.map(a => `<div style="margin-bottom:var(--s-3)"><div class="list-row"><span><b>${esc(a.name)}</b> <span class="tag">${esc(a.type)}</span>${a.source === a.type ? "" : a.source === "demo" ? '<span class="tag">demo</span>' : `<span class="tag">${esc(a.source)}</span>`}</span><span class="num ${a.balance < 0 ? "down" : ""}">${usd(a.balance, 2)}</span></div>
       ${a.holdings.length ? `<table class="acct"><caption class="sr">${esc(a.name)} holdings</caption><thead><tr><th scope="col">Symbol</th><th scope="col">Name</th><th scope="col" class="r">Qty</th><th scope="col" class="r">Value</th><th scope="col" class="r">Gain</th></tr></thead><tbody>${a.holdings.map(h => `<tr class="click" data-sym="${esc(h.symbol)}"><td class="sym">${esc(h.symbol)}</td><td class="dim">${esc(h.name)}</td><td class="r num">${h.quantity.toLocaleString(undefined, { maximumFractionDigits: 4 })}</td><td class="r num">${usd(h.value, 2)}</td><td class="r num ${cls(h.gain)}">${pct(h.gain_pct)}</td></tr>`).join("")}
       ${a.cash ? `<tr><td class="sym" style="color:var(--dim)">CASH</td><td class="dim">Sweep / buying power</td><td></td><td class="r num">${usd(a.cash, 2)}</td><td></td></tr>` : ""}</tbody></table>` : ""}</div>`).join("")}</div>`).join("")}`;
   drawAllocation(s);
@@ -503,7 +512,9 @@ views.settings = async () => {
       ${card("schwab", "S", "Charles Schwab", "Brokerage, IRA and 401(k) positions", c.schwab.state, c.schwab.state === "connected" ? "Schwab asks for a fresh login every 7 days. Use Manage to renew." : "")}
       ${card("plaid", "B", "Banks & credit cards", "Chase, Ally, Amex and 12,000+ others through Plaid", c.plaid.state === "keys" ? "keys" : c.plaid.state, c.plaid.banks.length ? c.plaid.banks.map(b => `<span class="tag">${esc(b.institution)}</span>`).join("") : c.plaid.state === "keys" ? "Keys saved. Link your first bank." : "")}
       ${card("csv", "↥", "Upload a CSV statement", "No sign-up needed. Export transactions from any bank", c.csv.state, c.csv.files.map(f => `<span class="tag">${esc(f.institution)} · ${esc(f.account)}</span>`).join(""))}
-    </div>`;
+    </div>
+    <div id="sync-health" tabindex="-1"></div>`;
+  window.Health?.mountPanel($("#sync-health"));
   document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => openConnect(b.dataset.open)));
   document.querySelectorAll("[data-disconnect]").forEach(b => b.addEventListener("click", async () => {
     b.textContent = "Disconnecting…"; b.disabled = true; try { await del(`/api/connect/${b.dataset.disconnect}`); } catch (e) { toast(`Couldn't disconnect. ${friendly(e)}`); } accountsChanged(); render();
@@ -516,7 +527,7 @@ function accountsChanged() {
 }
 
 function updateModeLabel() {
-  const s = state.summary, n = s ? s.accounts.length : 0, demo = !n || isDemo(s);
+  const s = state.summary, n = s ? s.accounts.filter(a => a.source !== "manual").length : 0, demo = !n || isDemo(s);
   $("#demo-pill").classList.toggle("hidden", !demo);
   $("#mode").innerHTML = demo ? 'Demo data. <a id="mode-link" href="#settings">Connect your accounts</a>' : `${n} account${n > 1 ? "s" : ""} connected`;
 }
@@ -806,7 +817,11 @@ const LIVE = document.getElementById("view"); // the on-screen view; offscreen s
 
 // Views draw into an offscreen node, so a slow screen never leaves the last one showing.
 // A screen change fades the old one out while the camera moves, then the new one rises in.
-async function render(transition) {
+// background = a timed refresh: it never shows skeletons, waits until every panel has loaded off-screen, swaps once,
+// does not re-run count-ups, keeps the old screen on failure, and skips while you are typing in a field.
+const settled = async (stage, seq) => { const t0 = Date.now(); while (stage.querySelector(".fx-load") && Date.now() - t0 < 50000 && seq === renderSeq) await new Promise(r => setTimeout(r, 150)); };
+async function render(transition, background) {
+  if (background && $("#view-live, #view")?.contains(document.activeElement) && document.activeElement.matches("input, select, textarea")) return;
   const real = LIVE, seq = ++renderSeq, view = state.view, t0 = performance.now();
   const animate = transition && !reducedMotion, wasEmpty = !real.childElementCount;
   if (animate) real.classList.add("leaving");
@@ -821,10 +836,11 @@ async function render(transition) {
     real.innerHTML = `${vhead(TITLES[view])}${skelPanels(3)}`;
   }, 280);
   let failed = null;
-  try { await views[view](); } catch (e) { console.error(e); failed = e; }
+  try { await views[view](); if (background) await settled(stage, seq); } catch (e) { console.error(e); failed = e; }
   clearTimeout(loading);
   stage.remove(); if (!--building) real.id = "view";
   if (seq !== renderSeq) return; // the person already moved on
+  if (background && failed) { console.warn("background refresh failed", failed); return; } // keep what is on screen
   if (animate) await new Promise(r => setTimeout(r, Math.max(0, 180 - (performance.now() - t0))));
   real.classList.remove("leaving");
   if (failed) real.innerHTML = `${vhead(TITLES[view])}<div class="panel error-state" role="alert"><h2>Couldn't load ${esc(TITLES[view])}</h2>
@@ -833,7 +849,7 @@ async function render(transition) {
   real.classList.toggle("quiet", !(transition || failed || wasEmpty));
   wire(real);
   real.querySelector("#retry")?.addEventListener("click", () => render(true));
-  if (transition || failed || wasEmpty) { reveal(real); real.scrollTop = 0; } else countUp(real);
+  if (transition || failed || wasEmpty) { reveal(real); real.scrollTop = 0; } else if (!background) countUp(real);
   if (transition || wasEmpty) {
     announce(failed ? `Couldn't load ${TITLES[view]}` : `${TITLES[view]} loaded`);
     // after a screen change by keyboard or rail click, move focus to the content so Tab starts there (not on every refresh)
@@ -914,5 +930,5 @@ function countUp(root) {
   checkUpdate(); setInterval(checkUpdate, 6 * 3600 * 1000);
   showVersion(); setInterval(showVersion, 10 * 60 * 1000);
   setInterval(() => feedWorld(false), 90_000);
-  setInterval(() => { if (["overview", "markets"].includes(state.view)) render(); }, 120_000);
+  setInterval(() => { if (["overview", "markets"].includes(state.view)) summary(true, true).catch(() => {}).then(() => render(false, true)); }, 120_000);
 })();

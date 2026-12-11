@@ -257,7 +257,7 @@ const Health = (() => {
 
   // per-account freshness for the Connect accounts screen
   const badge = st => `<span class="hl-badge ${st}"><span aria-hidden="true">${st === "ok" ? "●" : st === "stale" ? "◐" : "◆"}</span> ${LABEL[st] || st}</span>`;
-  const ageText = a => a.last_success ? `${a.age_hours != null && a.age_hours < 0.05 ? "just now" : ago(Date.parse(a.last_success)) + " ago"}` : "never";
+  const ageText = a => a.source === "manual" ? "entered by hand" : a.last_success ? `${a.age_hours != null && a.age_hours < 0.05 ? "just now" : ago(Date.parse(a.last_success)) + " ago"}` : "never";
   function drawPanel(box, d) {
     const rows = d.accounts || [], c = { ok: 0, stale: 0, error: 0 };
     rows.forEach(a => { c[a.status] = (c[a.status] || 0) + 1; });
@@ -287,3 +287,4 @@ const Health = (() => {
 
 (window.EXTRA_VIEWS ||= {}).alerts = { title: "Alerts", fn: Alerts.view() };
 window.addEventListener("DOMContentLoaded", () => { Alerts.init(); Health.init(); });
+window.Alerts = Alerts; window.Health = Health;

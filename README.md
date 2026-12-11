@@ -22,23 +22,31 @@ Updates: the app runs straight from this folder, which tracks the project's GitH
 
 If you'd rather use a browser, `./run.sh` starts the same hub at http://127.0.0.1:8777. With no accounts connected it runs on realistic demo data.
 
-Keyboard: `1`-`9` and `0` switch screens (`C` opens Connect accounts), `/` focuses the command bar, type a ticker (`NVDA`) or a command (`NEWS`, `SCREEN`, `PORT`, `RES`, `TREE`, `FCST`, `PLAYS`) and press Enter. Put `$` before a ticker that is also a command (`$CASH`). `?` lists every shortcut, `Esc` closes the quote drawer.
+Keyboard: `1`-`9` and `0` open the first ten screens in rail order (`C` opens Connect accounts, `A` opens the alerts panel), `/` focuses the command bar. Type a ticker (`NVDA`) to open a quote, or put a colon in front for a command: `:brief`, `:alerts`, `:rebal`, `:assets`, `:news`, `:screen`, `:port`, `:mkt`, `:res`, `:cash`, `:fcst`, `:plays`, `:connect`, `:tree`, `:help`. Long unambiguous commands (`NEWS`, `BRIEF`, `REBAL`, `ASSETS`, `ALERTS`, `PLAYS`, `FCST`) also work bare; words that are real tickers (`RES`, `CASH`, `HOME`, `TREE`, `LINK`) need the colon, and `$` forces a quote (`$CASH`). `?` lists every shortcut, `Esc` closes the quote drawer and the alerts panel.
 
 ## Screens
 
-| # | Screen | What it shows |
-|---|---|---|
-| 1 | Nexus | The living tree of your finances, with an inflow feed of what just arrived |
-| 2 | Overview | Net worth, today's move, allocation, net-worth history, markets, research and headlines |
-| 3 | Portfolio | Every holding combined across brokers, plus each account and its positions |
-| 4 | Markets | Indices, sector heatmap, watchlist |
-| 5 | Screener | Filter large caps by sector, price and day change, with presets |
-| 6 | Newswire | WSJ, CNBC, MarketWatch, Reuters, Yahoo, Seeking Alpha and Fed headlines |
-| 7 | Research Desk | Notes from the three agents, filter, pin, or run an agent now |
-| 8 | Cash Flow | 30-day income, spending by category, transactions |
-| 9 | Forecast | Monte Carlo fan chart, goal odds, stress tests, risk, 90-day cash and net-worth outlook |
-| 0 | Money Plays | Wealth Score, this month's plan, ranked plays, next-best-dollar tool, profile |
-| C | Connect accounts | Link Robinhood, Schwab, banks (Plaid) or upload a CSV, all in the app |
+The left menu is grouped into sections. Keys apply to the first ten.
+
+| Key | Section | Screen | What it shows |
+|---|---|---|---|
+| 1 | Home | Nexus | The living tree of your finances, with an inflow feed of what just arrived |
+| 2 | Home | Overview | Net worth, today's move, allocation, net-worth history, markets, research and headlines |
+| 3 | Money | Portfolio | Every holding combined across brokers, plus each account (including manual ones) and its positions |
+| 4 | Money | Cash Flow | 30-day income, spending by category, transactions |
+| 5 | Money | Assets | Homes, vehicles, private holdings, wallets and loans you enter by hand, with growth assumptions, counted in net worth |
+| 6 | Money | Rebalance | Target allocation, drift table, what-if builder with estimated tax, suggested trades (educational, nothing is placed) |
+| 7 | Markets | Markets | Indices, sector heatmap, watchlist |
+| 8 | Markets | Screener | Filter large caps by sector, price and day change, with presets |
+| 9 | Markets | Newswire | WSJ, CNBC, MarketWatch, Reuters, Yahoo, Seeking Alpha and Fed headlines |
+| 0 | Intelligence | Research Desk | Notes from the three agents, filter, pin, or run an agent now |
+| | Intelligence | Forecast | Monte Carlo fan chart, goal odds, stress tests, risk, 90-day cash and net-worth outlook |
+| | Intelligence | Money Plays | Wealth Score, this month's plan, ranked plays, next-best-dollar tool, profile |
+| | Intelligence | Brief | The weekly portfolio brief as a one-page read; generate now, history, copy or download as markdown |
+| | System | Alerts | Active alerts by severity and the rules editor (the bell in the top bar opens the same list) |
+| C | System | Connect accounts | Link Robinhood, Schwab, banks (Plaid) or upload a CSV, plus per-account sync status |
+
+The dot next to the bell is the overall sync health (ok, stale, error); hover it for the reason and the fix.
 
 ## Connecting real accounts
 
@@ -93,7 +101,11 @@ web/                  dashboard (plain HTML/CSS/JS, no build step)
   world.js            the Nexus scene (canvas)
   forecast.js         Forecast screen + quote-drawer forecast
   plays.js            Money Plays screen + Overview teasers
-  screens.css         styles for those two screens
+  brief.js            Brief screen
+  alerts.js           bell, alerts panel and screen, rules editor, sync-health dot and panel
+  rebalance.js        Rebalance screen
+  assets.js           Assets screen (manual assets and liabilities)
+  screens.css         styles for the screens above
 tests/                pytest suite, runs offline
 ```
 

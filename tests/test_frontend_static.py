@@ -35,3 +35,33 @@ def test_tokens_defined_and_reduced_motion_respected():
     assert "prefers-reduced-motion" in CSS
     for css in ("styles.css", "screens.css"):
         assert "#4b5664" not in (WEB / css).read_text(encoding="utf-8")
+
+
+JS = {n: (WEB / n).read_text(encoding="utf-8") for n in ("brief.js", "alerts.js", "rebalance.js", "assets.js")}
+
+
+def test_new_screens_scripts_rail_and_order():
+    app_pos = HTML.index("/static/app.js")
+    for name in JS:
+        assert HTML.index(f"/static/{name}") < app_pos
+    for view in ("assets", "rebalance", "brief", "alerts"):
+        assert f'data-view="{view}"' in HTML and f'"{view}"' in APP.split("const VIEW_ORDER")[1].split("\n")[0]
+    assert HTML.count('class="rail-sec"') == 5 and 'id="bell"' in HTML and 'id="health-btn"' in HTML
+
+
+def test_colon_command_scheme_and_ticker_safe_bare_words():
+    bare = re.search(r"const BARE_OK = new Set\(\[(.*?)\]\)", APP, re.S).group(1)
+    for risky in ("RES", "CASH", "HOME", "TREE", "LINK", "ADV", "HELP"):
+        assert f'"{risky}"' not in bare
+    for cmd in ("BRIEF", "ALERTS", "REBAL", "ASSETS"):
+        assert f"{cmd}:" in APP
+    assert 'v.startsWith(":")' in APP
+
+
+def test_rebalance_is_educational_and_never_posts_trades():
+    assert "Educational only" in JS["rebalance.js"] and "No trades are placed" in JS["rebalance.js"]
+    assert "/api/rebalance/whatif" in JS["rebalance.js"] and "execute" not in JS["rebalance.js"].lower()
+
+
+def test_background_refresh_has_no_skeleton_path():
+    assert "render(false, true)" in APP and "settled(" in APP

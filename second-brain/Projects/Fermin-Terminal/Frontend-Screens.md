@@ -1,7 +1,7 @@
 ---
 tags: [fermin-terminal, frontend]
 ---
-# Frontend screens: Forecast and Money Plays
+# Frontend screens (Forecast, Money Plays, Brief, Alerts, Rebalance, Assets)
 Back to [[Home]]. APIs: [[Projects/Fermin-Terminal/Forecast-API]], [[Projects/Fermin-Terminal/Advisor-API]]. Log: [[Projects/Fermin-Terminal/Build Log]].
 
 ![[forecast-screen.png]]
@@ -53,3 +53,27 @@ New scripts publish views through `window.EXTRA_VIEWS`; `app.js` registers them 
 - **States**: skeletons replace "Loading…" everywhere (screen, panel, drawer, chart); empty states carry a next step (Connect, Upload a CSV, Run the Market Briefing, Clear filters, Open profile); errors say what happened in plain words with Retry. Market, forecast and quote reads wait up to 45 s.
 - **Tables**: scroll sideways inside the panel on phones, sticky header on desktop, sortable headers and rows are keyboard operable, per-account position tables gained headers.
 - **Charts**: line charts are focusable and read with arrow keys, donut and bar charts have text alternatives, the heatmap cells are buttons.
+
+## 2026-12-11 Brief, Alerts, Rebalance, Assets and sync health
+![[brief-screen-2026-12-11.png]]
+![[rebalance-whatif-2026-12-11.png]]
+![[alerts-panel-2026-12-11.png]]
+APIs: [[Projects/Fermin-Terminal/Product-APIs]]. Decision: [[Decisions/2026-12-11 Navigation sections and colon commands]].
+
+- **Navigation**: the rail has five sections (Home: Nexus, Overview. Money: Portfolio, Cash Flow, Assets, Rebalance. Markets: Markets, Screener, Newswire. Intelligence: Research Desk, Forecast, Money Plays, Brief. System: Alerts, Connect accounts). `VIEW_ORDER` follows the rail; keys `1`-`9`,`0` open the first ten, `C` Connect, `A` the alerts panel. On phones the section labels hide and the tab strip shows a divider between groups.
+- **Commands**: `:name` always runs a command (`:brief :alerts :rebal :assets :news :screen :port :mkt :res :cash :fcst :plays :connect :tree :help`). Bare words work only for long, non-ticker names (`BRIEF ALERTS REBAL ASSETS NEWS SCREEN PORT MKT NEXUS FCST FORECAST PLAYS OVERVIEW CONNECT`); `RES CASH HOME TREE LINK ADV HELP` now open quotes unless prefixed. `$TICKER` still forces a quote. Documented in the `?` overlay and README.
+- **Brief** (`web/brief.js`): editorial page (headline, what changed, top movers with week bars, risk flags plus six risk stats, top plays, catalysts, next actions as saved checkboxes). Generate now shows an indeterminate progress strip with phases and elapsed time; optional written summary toggle. History list; older briefs render from `/api/brief/{id}/markdown` (no JSON-by-id endpoint). Copy as markdown and Download .md use the markdown endpoint.
+- **Alerts** (`web/alerts.js`): bell with unread badge (colour and number, top severity), drawer-style panel grouped Critical/Warning/Info with Dismiss, Evaluate now, link to rules. Alerts screen: same list (+ Show dismissed) and a rules editor (switch, threshold, default, Save/Discard, 422 messages inline). Polls every 2 minutes and reconciles the list by key, so nothing flashes and focus survives. `A` toggles the panel, Esc closes it.
+- **Sync health**: top-bar dot (circle ok, ring stale, diamond error, plus label) with a tooltip on hover/focus, click goes to Connect accounts. That screen gained a Sync status panel (per-account badge, last sync, fix hint, Schwab login countdown, Refresh now).
+- **Rebalance** (`web/rebalance.js`): persistent educational banner; target editor with slider + number per class and live sum-to-100 validation (Save disabled otherwise; Use my current mix, Scale to 100%, Clear); drift table with a diverging bar, band shading (3/5/10 pts), status chip and dollars to target; what-if builder (sell by dollars or shares, invest $N into a symbol or into underweight classes) with before/after allocation bars, concentration table, estimated tax range and its assumptions, flags; suggested trades (by class or by holding, new-money input), labelled educational. No control anywhere executes anything.
+- **Assets** (`web/assets.js`): KPIs, a connected + manual = net worth bar, assets and liabilities tables, add/edit modal (kind, value, as-of, growth or APR and payment, notes), delete confirmation. Saving clears the summary cache, so Portfolio, Overview, Nexus and the mode label update.
+- **Manual accounts elsewhere**: Portfolio shows the "Manual" group (liabilities in red), the allocation donut gives "Manual assets" a neutral slate, empty holdings tables show an empty state, the duplicate "manual manual" tag is gone, `isDemo` ignores manual accounts (so the DEMO pill and welcome card stay), and the connected-account count excludes them.
+- **Refresh without flashing**: Overview and Markets refresh every 2 minutes via `render(false, true)`: the new screen builds off-screen, waits until every panel has loaded (max 50 s), swaps once, skips count-ups, keeps the old screen if the refresh fails and skips while a field has focus.
+
+| File | Role |
+|---|---|
+| `web/brief.js` | Brief view |
+| `web/alerts.js` | `Alerts` (bell, panel, screen, rules), `Health` (dot, tooltip, panel) |
+| `web/rebalance.js` | Rebalance view |
+| `web/assets.js` | Assets view and modal |
+| `web/screens.css` | `al-`, `hl-`, `br-`, `rb-`, `as-` classes, rail sections, top-bar tools |
