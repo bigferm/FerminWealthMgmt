@@ -34,23 +34,50 @@
   </form>
   <button id="update-btn" class="update hidden" title="">Update ready</button>
   <div class="clock"><span id="demo-pill" class="pill demo hidden" title="Showing sample data until you connect an account">DEMO DATA</span><span id="mkt-status" class="pill">&ndash;</span><span id="clock" aria-label="Eastern time clock">--:--:--</span><span class="dim">ET</span></div>
+  <div class="tb-tools">
+    <button type="button" id="health-btn" class="tb-btn tb-health" aria-describedby="health-tip" aria-label="Sync health: checking"><i class="hdot" aria-hidden="true"></i><span class="tb-lbl" id="health-lbl">Sync</span></button>
+    <span id="health-tip" class="tb-tip hidden" role="tooltip"></span>
+    <button type="button" id="bell" class="tb-btn tb-bell" aria-haspopup="dialog" aria-expanded="false" aria-controls="alerts-panel" aria-keyshortcuts="a" aria-label="Alerts">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>
+      <span class="bell-n hidden" id="bell-n" aria-hidden="true">0</span>
+    </button>
+  </div>
 </header>
 <div class="tape" id="tape-bar"><div id="tape" class="tape-inner" aria-hidden="true"></div><button type="button" class="tape-pause" id="tape-pause" aria-pressed="false" aria-label="Pause the ticker tape">&#10074;&#10074;</button></div>
 
 <div class="shell">
   <nav class="rail" id="rail" aria-label="Screens">
     <i class="glider" aria-hidden="true"></i>
-    <a href="#nexus" data-view="nexus" class="active" aria-keyshortcuts="1"><b aria-hidden="true">1</b><span>Nexus</span></a>
-    <a href="#overview" data-view="overview" aria-keyshortcuts="2"><b aria-hidden="true">2</b><span>Overview</span></a>
-    <a href="#portfolio" data-view="portfolio" aria-keyshortcuts="3"><b aria-hidden="true">3</b><span>Portfolio</span></a>
-    <a href="#markets" data-view="markets" aria-keyshortcuts="4"><b aria-hidden="true">4</b><span>Markets</span></a>
-    <a href="#screener" data-view="screener" aria-keyshortcuts="5"><b aria-hidden="true">5</b><span>Screener</span></a>
-    <a href="#news" data-view="news" aria-keyshortcuts="6"><b aria-hidden="true">6</b><span>Newswire</span></a>
-    <a href="#research" data-view="research" aria-keyshortcuts="7"><b aria-hidden="true">7</b><span>Research Desk</span></a>
-    <a href="#cashflow" data-view="cashflow" aria-keyshortcuts="8"><b aria-hidden="true">8</b><span>Cash Flow</span></a>
-    <a href="#forecast" data-view="forecast" aria-keyshortcuts="9"><b aria-hidden="true">9</b><span>Forecast</span></a>
-    <a href="#plays" data-view="plays" aria-keyshortcuts="0"><b aria-hidden="true">0</b><span>Money Plays</span></a>
-    <a href="#settings" data-view="settings" aria-keyshortcuts="c"><b aria-hidden="true">C</b><span>Connect accounts</span></a>
+    <div class="rail-group" role="group" aria-labelledby="rg-0">
+      <span class="rail-sec" id="rg-0">Home</span>
+      <a href="#nexus" data-view="nexus" class="active" aria-keyshortcuts="1"><b aria-hidden="true">1</b><span>Nexus</span></a>
+      <a href="#overview" data-view="overview" aria-keyshortcuts="2"><b aria-hidden="true">2</b><span>Overview</span></a>
+    </div>
+    <div class="rail-group" role="group" aria-labelledby="rg-1">
+      <span class="rail-sec" id="rg-1">Money</span>
+      <a href="#portfolio" data-view="portfolio" aria-keyshortcuts="3"><b aria-hidden="true">3</b><span>Portfolio</span></a>
+      <a href="#cashflow" data-view="cashflow" aria-keyshortcuts="4"><b aria-hidden="true">4</b><span>Cash Flow</span></a>
+      <a href="#assets" data-view="assets" aria-keyshortcuts="5"><b aria-hidden="true">5</b><span>Assets</span></a>
+      <a href="#rebalance" data-view="rebalance" aria-keyshortcuts="6"><b aria-hidden="true">6</b><span>Rebalance</span></a>
+    </div>
+    <div class="rail-group" role="group" aria-labelledby="rg-2">
+      <span class="rail-sec" id="rg-2">Markets</span>
+      <a href="#markets" data-view="markets" aria-keyshortcuts="7"><b aria-hidden="true">7</b><span>Markets</span></a>
+      <a href="#screener" data-view="screener" aria-keyshortcuts="8"><b aria-hidden="true">8</b><span>Screener</span></a>
+      <a href="#news" data-view="news" aria-keyshortcuts="9"><b aria-hidden="true">9</b><span>Newswire</span></a>
+    </div>
+    <div class="rail-group" role="group" aria-labelledby="rg-3">
+      <span class="rail-sec" id="rg-3">Intelligence</span>
+      <a href="#research" data-view="research" aria-keyshortcuts="0"><b aria-hidden="true">0</b><span>Research Desk</span></a>
+      <a href="#forecast" data-view="forecast"><b aria-hidden="true">&middot;</b><span>Forecast</span></a>
+      <a href="#plays" data-view="plays"><b aria-hidden="true">&middot;</b><span>Money Plays</span></a>
+      <a href="#brief" data-view="brief"><b aria-hidden="true">&middot;</b><span>Brief</span></a>
+    </div>
+    <div class="rail-group" role="group" aria-labelledby="rg-4">
+      <span class="rail-sec" id="rg-4">System</span>
+      <a href="#alerts" data-view="alerts"><b aria-hidden="true">&middot;</b><span>Alerts</span></a>
+      <a href="#settings" data-view="settings" aria-keyshortcuts="c"><b aria-hidden="true">C</b><span>Connect accounts</span></a>
+    </div>
     <div class="rail-foot">
       <button id="refresh" class="ghost" aria-label="Refresh data"><span aria-hidden="true">&#8635;</span> <span class="lbl">Refresh</span></button>
       <div id="mode" class="dim small"></div>
@@ -68,12 +95,20 @@
   <div class="drawer-head"><div id="drawer-title"></div><button class="ghost drawer-close" id="drawer-close" aria-label="Close panel">&#10005;</button></div>
   <div id="drawer-body"></div>
 </div>
+<aside id="alerts-panel" class="drawer alerts-panel hidden" role="dialog" aria-modal="false" aria-labelledby="alerts-title">
+  <div class="drawer-head"><h2 id="alerts-title" class="al-ptitle">Alerts</h2><div class="al-pactions"><button class="ghost small" type="button" id="alerts-eval">Evaluate now</button><button class="ghost drawer-close" id="alerts-close" type="button" aria-label="Close alerts">&#10005;</button></div></div>
+  <div id="alerts-body"></div>
+</aside>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div id="sr-status" class="sr" role="status" aria-live="polite"></div>
 <script src="/static/charts.js"></script>
 <script src="/static/world.js"></script>
 <script src="/static/forecast.js"></script>
 <script src="/static/plays.js"></script>
+<script src="/static/brief.js"></script>
+<script src="/static/alerts.js"></script>
+<script src="/static/rebalance.js"></script>
+<script src="/static/assets.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>
