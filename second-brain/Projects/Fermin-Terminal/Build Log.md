@@ -62,3 +62,8 @@ Files: `web/styles.css` (rewritten around tokens), `screens.css`, `app.js`, `for
 | No landmarks, skip link, live regions; charts, rows, heatmap mouse-only; `div` panel titles | Landmarks, skip link, live regions, focus handling, keyboard charts, rows and heatmap, real headings |
 | No disclaimer outside Forecast and Plays | Persistent footer line on every screen |
 Verified at 1440x900, 1024x768 and 390x844 on all 11 screens with no console errors; 132 tests pass.
+
+## 2026-12-11 (market data resilience)
+- New `hub/market/resilience.py` (circuit breaker, hard-timeout and parallel helpers), `hub/market/status_api.py` (`GET /api/market/status`, lead registers it, lines in the doc). Rewrote `cache.py` (stale-while-revalidate), `quotes.py` (batched, time-boxed, breaker-guarded, last-good then demo fallback) and `news.py` (parallel feeds with timeouts). `config.py` gained `HUB_YF_*`, `HUB_CACHE_*`, `HUB_NEWS_TIMEOUT`. One line in `forecast.py` (`history_source`). `hub/app.py` and `web/` untouched.
+- Cold heatmap with Yahoo blocked: 28 s to 8 s on the first call, then instant while the breaker is open; history 2 s to 1.4 s then instant.
+- 21 new tests in `tests/test_market_resilience.py`; full suite 153 pass. Docs: [[Projects/Fermin-Terminal/Market-Data-Resilience]], [[Decisions/2026-12-11 Market data fails fast and serves stale]].

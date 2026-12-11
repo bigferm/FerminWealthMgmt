@@ -1,11 +1,14 @@
-"""Quotes, indices and price history. Live via yfinance, demo fallback when offline."""
+"""Quotes, indices and price history. Live via yfinance (batched, time-boxed, circuit-broken),
+last-good then demo fallback when the upstream is slow or unreachable."""
 import hashlib
 import logging
 import math
+import threading
 from datetime import date, timedelta
 
 from .. import config
 from .cache import ttl_cache
+from .resilience import OPEN, CircuitBreaker, call_with_timeout, run_parallel
 
 log = logging.getLogger(__name__)
 
@@ -71,51 +74,97 @@ def _yf():
         return None
 
 
-@ttl_cache(60)
-def quotes(symbols: tuple[str, ...]) -> list[dict]:
+yahoo = CircuitBreaker("yahoo", config.YF_FAIL_THRESHOLD, config.YF_COOLDOWN, config.YF_COOLDOWN_MAX)
+CHUNK = 25  # symbols per yf.download call; chunks run in parallel under one time budget
+_last_good: dict[str, dict] = {}  # symbol -> last live quote row
+_lg_lock = threading.Lock()
+
+
+def live_available() -> bool:
+    """True when real Yahoo data can be expected right now (not offline, breaker not open)."""
+    return _yf() is not None and yahoo.state != OPEN
+
+
+def _is_live(row: dict) -> bool:
+    return row.get("source") == "yfinance" and not row.get("stale")
+
+
+def _quotes_good(rows: list[dict]) -> bool:
+    return any(_is_live(r) for r in rows)
+
+
+def _parse_quote(data, sym: str, single: bool) -> dict | None:
+    df = data[sym] if getattr(data.columns, "nlevels", 1) > 1 and sym in data.columns.get_level_values(0) \
+        else (data if single else None)
+    if df is None:
+        return None
+    closes = df["Close"].dropna()
+    if len(closes) < 2:
+        return None
+    last, prev = float(closes.iloc[-1]), float(closes.iloc[-2])
+    vol = df["Volume"].dropna()
+    return {"symbol": sym, "name": sym, "price": round(last, 2), "change": round(last - prev, 2),
+            "change_pct": round((last / prev - 1) * 100, 2),
+            "volume": int(vol.iloc[-1]) if len(vol) else 0, "source": "yfinance"}
+
+
+def _fallback_quote(sym: str) -> dict:
+    with _lg_lock:
+        lg = _last_good.get(sym)
+    if lg:
+        return {**lg, "stale": True}
+    return _demo_quote(sym)
+
+
+def _fetch_quotes(symbols: tuple[str, ...]) -> list[dict]:
+    """Batched, time-boxed, breaker-guarded. Symbols that miss the budget fall back to the
+    last good row (`stale: true`) or a demo row (`source: "demo"`)."""
     yf = _yf()
-    if yf:
-        try:
-            data = yf.download(list(symbols), period="5d", interval="1d", progress=False,
-                               auto_adjust=False, group_by="ticker", threads=True)
-            out = []
-            for sym in symbols:
-                df = data[sym] if len(symbols) > 1 else data
-                closes = df["Close"].dropna()
-                if len(closes) < 2:
-                    out.append(_demo_quote(sym))
-                    continue
-                last, prev = float(closes.iloc[-1]), float(closes.iloc[-2])
-                vol = df["Volume"].dropna()
-                out.append({"symbol": sym, "name": sym, "price": round(last, 2),
-                            "change": round(last - prev, 2),
-                            "change_pct": round((last / prev - 1) * 100, 2),
-                            "volume": int(vol.iloc[-1]) if len(vol) else 0, "source": "yfinance"})
-            return out
-        except Exception as exc:
-            log.warning("yfinance quotes failed, using demo: %s", exc)
-    return [_demo_quote(s) for s in symbols]
+    if not yf or not symbols or not yahoo.allow():
+        return [_fallback_quote(s) for s in symbols]
+    chunks = [symbols[i:i + CHUNK] for i in range(0, len(symbols), CHUNK)]
+
+    def job(chunk):
+        def run():
+            return yf.download(list(chunk), period="5d", interval="1d", progress=False,
+                               auto_adjust=False, group_by="ticker", threads=True,
+                               timeout=config.YF_TIMEOUT)
+        return run
+
+    results, errors, late = run_parallel({i: job(c) for i, c in enumerate(chunks)}, config.YF_BUDGET)
+    live: dict[str, dict] = {}
+    for i, data in results.items():
+        for sym in chunks[i]:
+            try:
+                row = _parse_quote(data, sym, single=len(chunks[i]) == 1)
+            except Exception:  # noqa: BLE001 - malformed frame for one symbol
+                row = None
+            if row:
+                live[sym] = row
+    if live:
+        with _lg_lock:
+            _last_good.update(live)
+        yahoo.record_success()
+    elif errors or late or len(symbols) >= 2:
+        err = next(iter(errors.values()), None)
+        yahoo.record_failure(repr(err) if err else ("timeout" if late else "no data returned"))
+    else:
+        yahoo.release()  # one empty symbol is more likely a bad ticker than an outage
+    if late or errors:
+        log.warning("yfinance quotes: %d/%d symbols live, %d chunks timed out, %d errors",
+                    len(live), len(symbols), len(late), len(errors))
+    return [live.get(s) or _fallback_quote(s) for s in symbols]
+
+
+quotes = ttl_cache(60, good=_quotes_good)(_fetch_quotes)
 
 
 def indices() -> list[dict]:
-    q = quotes(tuple(s for s, _ in INDICES))
     names = dict(INDICES)
-    for row in q:
-        row["name"] = names.get(row["symbol"], row["symbol"])
-    return q
+    return [{**r, "name": names.get(r["symbol"], r["symbol"])} for r in quotes(tuple(names))]
 
 
-@ttl_cache(300)
-def history(symbol: str, period: str = "6mo") -> list[dict]:
-    yf = _yf()
-    if yf:
-        try:
-            df = yf.Ticker(symbol).history(period=period, interval="1d")
-            if not df.empty:
-                return [{"date": i.strftime("%Y-%m-%d"), "close": round(float(r["Close"]), 2),
-                         "volume": int(r["Volume"])} for i, r in df.iterrows()]
-        except Exception as exc:
-            log.warning("history failed for %s: %s", symbol, exc)
+def _demo_history(symbol: str, period: str) -> list[dict]:
     days = {"1mo": 22, "3mo": 64, "6mo": 126, "1y": 252, "5y": 1260}.get(period, 126)
     base, s = _demo_quote(symbol)["price"], _seed(symbol)
     today = date.today()
@@ -124,9 +173,35 @@ def history(symbol: str, period: str = "6mo") -> list[dict]:
              "volume": int(1e6 * (1 + abs(math.sin(i)))) } for i in range(days)]
 
 
-@ttl_cache(300)
+@ttl_cache(300, good=lambda e: e["live"])
+def _history_entry(symbol: str, period: str) -> dict:
+    yf = _yf()
+    if yf and yahoo.allow():
+        try:
+            df = call_with_timeout(lambda: yf.Ticker(symbol).history(period=period, interval="1d"),
+                                   config.YF_TIMEOUT)
+            if not df.empty:
+                yahoo.record_success()
+                return {"live": True, "rows": [
+                    {"date": i.strftime("%Y-%m-%d"), "close": round(float(r["Close"]), 2),
+                     "volume": int(r["Volume"])} for i, r in df.iterrows()]}
+            yahoo.release()  # empty frame: unknown ticker or outage, no verdict
+        except Exception as exc:
+            yahoo.record_failure(repr(exc))
+            log.warning("history failed for %s: %s", symbol, exc)
+    return {"live": False, "rows": _demo_history(symbol, period)}
+
+
+def history(symbol: str, period: str = "6mo") -> list[dict]:
+    return _history_entry(symbol, period)["rows"]
+
+
+history.cache_clear = _history_entry.cache_clear
+
+
+@ttl_cache(300, good=_quotes_good)
 def screener_rows() -> list[dict]:
-    rows = quotes(tuple(UNIVERSE))
+    rows = [dict(r) for r in _fetch_quotes(tuple(UNIVERSE))]
     for r in rows:
         r["sector"] = SECTORS.get(r["symbol"], "Other")
     return rows

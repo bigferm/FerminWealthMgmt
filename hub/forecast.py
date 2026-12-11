@@ -708,4 +708,4 @@ def load_inputs(max_symbols: int = 25) -> dict:
     liquid = sum(a["balance"] for a in s["accounts"] if a["type"] in ("checking", "savings", "credit"))
     return {"summary": s, "positions": rows, "histories": hist, "benchmark": closes_of(quotes.history("SPY", "1y")),
             "start_value": sum(r["value"] for r in rows), "transactions": s["transactions"],
-            "liquid_balance": liquid, "history_source": "demo" if quotes._yf() is None else "live"}
+            "liquid_balance": liquid, "history_source": "live" if quotes.live_available() else "demo"}
