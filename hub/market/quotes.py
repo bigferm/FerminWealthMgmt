@@ -221,8 +221,15 @@ def history(symbol: str, period: str = "6mo") -> list[dict]:
         try:
             df = yf.Ticker(symbol).history(period=period, interval="1d")
             if not df.empty:
-                return [{"date": i.strftime("%Y-%m-%d"), "close": round(float(r["Close"]), 2 if float(r["Close"]) >= 10 else 5),
-                         "volume": int(r["Volume"])} for i, r in df.iterrows()]
+                out = []
+                for i, r in df.iterrows():
+                    close, vol = float(r["Close"]), float(r["Volume"])
+                    if not math.isfinite(close):
+                        continue  # Yahoo leaves gaps as NaN, and NaN cannot be sent as JSON
+                    out.append({"date": i.strftime("%Y-%m-%d"), "close": round(close, 2 if close >= 10 else 5),
+                                "volume": int(vol) if math.isfinite(vol) else 0})
+                if out:
+                    return out
         except Exception as exc:
             log.warning("history failed for %s: %s", symbol, exc)
     return _demo_history(symbol, period)

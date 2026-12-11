@@ -16,10 +16,10 @@ TYPE_MAP = {"depository": "checking", "credit": "credit", "investment": "brokera
 HOSTS = {"sandbox": "https://sandbox.plaid.com", "production": "https://production.plaid.com"}
 
 
-def call(path: str, body: dict) -> dict:
+def call(path: str, body: dict, timeout: float = 30) -> dict:
     env = secrets.get("PLAID_ENV") or "sandbox"
     payload = {"client_id": secrets.get("PLAID_CLIENT_ID"), "secret": secrets.get("PLAID_SECRET"), **body}
-    r = httpx.post(HOSTS.get(env, HOSTS["sandbox"]) + path, json=payload, timeout=30)
+    r = httpx.post(HOSTS.get(env, HOSTS["sandbox"]) + path, json=payload, timeout=timeout)
     data = r.json()
     if r.status_code != 200:
         raise RuntimeError(data.get("error_message") or data.get("error_code") or f"Plaid error {r.status_code}")
@@ -41,6 +41,17 @@ def save_items(lst: list[dict]) -> None:
     secrets.set("PLAID_ITEMS", json.dumps(lst))
 
 
+def _balances(token: str) -> dict:
+    """Live balances, or Plaid's last cached ones when the bank is slow to answer.
+
+    /accounts/balance/get asks the bank in real time and can stall well past 15 seconds
+    (Plaid's sandbox often does); /accounts/get returns the balances Plaid already holds."""
+    try:
+        return call("/accounts/balance/get", {"access_token": token}, timeout=15)
+    except httpx.TimeoutException:
+        return call("/accounts/get", {"access_token": token}, timeout=15)
+
+
 class PlaidConnector(Connector):
     name = "Banks (Plaid)"
 
@@ -53,7 +64,7 @@ class PlaidConnector(Connector):
     def accounts(self) -> list[Account]:
         # every bank at once: a live balance check can take several seconds per bank
         with ThreadPoolExecutor(max_workers=8) as pool:
-            got = list(pool.map(lambda it: (it, call("/accounts/balance/get", {"access_token": it["token"]})), items()))
+            got = list(pool.map(lambda it: (it, _balances(it["token"])), items()))
         out = []
         for it, resp in got:
             inst = it.get("institution") or "Bank"
