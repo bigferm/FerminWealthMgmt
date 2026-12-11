@@ -3,9 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fermin Terminal</title>
+<title>Fermin Terminal: your whole financial life, in one place</title>
+<meta name="description" content="A private, local finance terminal. Accounts, markets, forecasts and money plays on one living screen, with your data kept on your own machine.">
+<meta name="theme-color" content="#07090c">
+<meta name="color-scheme" content="dark">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Fermin Terminal">
+<meta property="og:title" content="Fermin Terminal">
+<meta property="og:description" content="Your whole financial life, in one place. Accounts, markets, forecasts and money plays, kept on your own machine.">
+<meta property="og:image" content="/static/icon.png">
+<meta name="twitter:card" content="summary">
+<link rel="icon" type="image/png" sizes="512x512" href="/static/icon.png">
+<link rel="shortcut icon" href="/static/icon.ico">
+<link rel="apple-touch-icon" href="/static/icon.png">
 <link rel="stylesheet" href="/static/styles.css">
-<link rel="icon" href="/static/icon.png">
+<link rel="stylesheet" href="/static/screens.css">
 </head>
 <body>
 <canvas id="world-bg" class="world"></canvas>
@@ -34,7 +46,9 @@
     <a href="#news" data-view="news"><b>6</b><span>Newswire</span></a>
     <a href="#research" data-view="research"><b>7</b><span>Research Desk</span></a>
     <a href="#cashflow" data-view="cashflow"><b>8</b><span>Cash Flow</span></a>
-    <a href="#settings" data-view="settings"><b>9</b><span>Connect accounts</span></a>
+    <a href="#forecast" data-view="forecast"><b>9</b><span>Forecast</span></a>
+    <a href="#plays" data-view="plays"><b>0</b><span>Money Plays</span></a>
+    <a href="#settings" data-view="settings"><b>C</b><span>Connect accounts</span></a>
     <div class="rail-foot">
       <button id="refresh" class="ghost"><span aria-hidden="true">↻</span> <span class="lbl">Refresh</span></button>
       <div id="mode" class="dim small"></div>
@@ -51,6 +65,8 @@
 </div>
 <script src="/static/charts.js"></script>
 <script src="/static/world.js"></script>
+<script src="/static/forecast.js"></script>
+<script src="/static/plays.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

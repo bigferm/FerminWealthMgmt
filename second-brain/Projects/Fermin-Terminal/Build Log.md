@@ -24,3 +24,20 @@ Back to [[Home]].
 ## 2026-12-11 (wiring)
 - Registered `forecast_router` and `advisor_router` in `hub/app.py`. 96 tests pass; all 9 sample endpoints return 200 on demo data (Yahoo is blocked in the cloud sandbox, so history uses the demo fallback).
 - Research notes are in [[Research/Index]]; next: Forecast and Advisor screens, then UI and art polish.
+
+## 2026-12-11 (art pass)
+Before and after, Nexus at 1440x900: ![[nexus-before-2026-12-11.jpg]] ![[nexus-after-2026-12-11.jpg]]
+Phone (390x844): ![[nexus-mobile-before-2026-12-11.jpg]] ![[nexus-mobile-after-2026-12-11.jpg]]
+- `web/world.js` performance: DPR cap by quality tier, glow sprites instead of a gradient per dot, loop sleeps when the tab is hidden, drops to about 10fps when the window is unfocused and 30fps on backdrop screens, static render-on-demand under `prefers-reduced-motion` (arrivals still reach the HUD without animation), lite mode for save-data or low-core or low-memory devices, and a frame governor that steps quality down below ~40fps. `?quality=` pins it.
+- Depth: aurora curtains (pre-rendered, soft), horizon haze and drifting mist, tinted and scintillating stars with glints on the brightest, tapered two-pass comet and pulse trails with embers, softer eased bloom at the root.
+- Legibility: a veil dims the scene under glass on every screen but the Nexus; the Nexus keeps a vignette behind the net-worth text; world labels get a dark halo and step aside where the HUD sits; ribbon labels hide on phones.
+- Rough edges fixed: tiny tree on a phone (now scaled to the stage and centred), sky gradient out of step with the horizon, Research label colliding with the net-worth number.
+- Brand: new `web/brand.svg` (mark and wordmark), regenerated `icon.png` (512) and `icon.ico` (16 to 256) from the same mark; head now carries description, theme-color, og and apple-touch tags.
+- Marketing: `docs/nexus.jpg`, `overview.jpg`, `portfolio.jpg`, `markets.jpg` at 2x (2880x1800), demo data. Captured from a clean export of HEAD because the Overview was mid-edit by the screens pass (`plays.js` and `forecast.js` threw); re-capture after that lands to show Forecast and Money Plays.
+- Design tokens, contrast and motion proposal: [[Projects/Fermin-Terminal/Design-System]]. Decision: [[Decisions/2026-12-11 Art direction and Nexus performance policy]].
+
+## 2026-12-11 (forecast + plays screens)
+- Added Forecast (key 9) and Money Plays (key 0) screens in new `web/forecast.js`, `web/plays.js`, `web/screens.css`; Connect accounts is now last and opens with `C`. New commands `FCST`/`FORECAST`/`F` and `PLAYS`/`MONEY`/`ADV`.
+- Quote drawer gained a Forecast section (cone, outlook, confidence); Overview gained three teasers (Wealth Score, best play, 10-year median).
+- `app.js` got a minimal `registerView` hook; new screens register via `window.EXTRA_VIEWS`. Added a test that the index references and serves the new assets (97 tests pass).
+- Verified with Playwright at 1440x900 and 390x844 against demo data; no console errors. Docs: [[Projects/Fermin-Terminal/Frontend-Screens]].

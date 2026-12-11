@@ -93,3 +93,18 @@ def test_dashboard_served():
         r = c.get("/")
         assert r.status_code == 200 and "FERMIN" in r.text
         assert c.get("/static/app.js").status_code == 200
+
+
+def test_forecast_and_plays_assets_wired_and_served():
+    with client() as c:
+        html = c.get("/").text
+        for asset in ("forecast.js", "plays.js", "screens.css"):
+            assert f"/static/{asset}" in html, asset
+        # new scripts load before app.js so they can register their views
+        assert html.index("/static/forecast.js") < html.index("/static/plays.js") < html.index("/static/app.js")
+        assert 'data-view="forecast"' in html and 'data-view="plays"' in html
+        # Connect accounts stays the last rail item
+        assert html.rindex('data-view="settings"') > html.rindex('data-view="plays"')
+        for asset in ("forecast.js", "plays.js", "screens.css"):
+            r = c.get(f"/static/{asset}")
+            assert r.status_code == 200 and len(r.text) > 500, asset

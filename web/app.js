@@ -18,7 +18,7 @@ const pct = v => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
 const cls = v => (v >= 0 ? "up" : "down");
 const ago = ts => { const s = (Date.now() - ts) / 1000; return s < 3600 ? `${Math.max(1, Math.round(s / 60))}m` : s < 86400 ? `${Math.round(s / 3600)}h` : `${Math.round(s / 86400)}d`; };
 const every = m => m < 60 ? `every ${m} min` : m === 60 ? "hourly" : m === 720 ? "twice a day" : m === 1440 ? "daily" : m % 1440 === 0 ? `every ${m / 1440} days` : `every ${+(m / 60).toFixed(1)} hours`;
-const VIEW_ORDER = ["nexus", "overview", "portfolio", "markets", "screener", "news", "research", "cashflow", "settings"];
+const VIEW_ORDER = ["nexus", "overview", "portfolio", "markets", "screener", "news", "research", "cashflow", "forecast", "plays", "settings"];
 // Editorial screen heading: index numeral, oversized title whose letters rise in, one quiet line under it
 const vhead = (title, sub = "") => `<header class="vh"><span class="vh-n num">${String(VIEW_ORDER.indexOf(state.view) + 1).padStart(2, "0")}</span>
   <h1 aria-label="${esc(title)}">${(() => { let i = 0; return title.split(" ").map(w => `<span class="w" aria-hidden="true">${[...w].map(c => `<span style="--c:${i++}">${esc(c)}</span>`).join("")}</span>`).join(" "); })()}</h1>
@@ -67,7 +67,7 @@ function moveGlider() {
 }
 
 const COMMANDS = { NEWS: "news", N: "news", SCREEN: "screener", EQS: "screener", PORT: "portfolio", PF: "portfolio",
-  MKT: "markets", WEI: "markets", NEXUS: "nexus", TREE: "nexus", RES: "research", AI: "research", CASH: "cashflow", HOME: "overview", CONN: "settings", CONNECT: "settings", LINK: "settings" };
+  MKT: "markets", WEI: "markets", NEXUS: "nexus", TREE: "nexus", RES: "research", AI: "research", CASH: "cashflow", FCST: "forecast", FORECAST: "forecast", F: "forecast", PLAYS: "plays", MONEY: "plays", ADV: "plays", HOME: "overview", CONN: "settings", CONNECT: "settings", LINK: "settings" };
 
 $("#cmd").addEventListener("submit", e => {
   e.preventDefault();
@@ -80,8 +80,9 @@ document.addEventListener("keydown", e => {
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") { if (e.key === "Escape") e.target.blur(); return; }
   if (e.key === "/") { e.preventDefault(); $("#cmd-input").focus(); }
   if (e.key === "Escape") closeDrawer();
-  const n = parseInt(e.key, 10); const links = [...document.querySelectorAll("#rail a")];
-  if (n >= 1 && n <= links.length) go(links[n - 1].dataset.view);
+  const links = [...document.querySelectorAll("#rail a")], k = "1234567890".indexOf(e.key); // 1-9 then 0; C opens Connect accounts
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (k >= 0 && k < links.length - 1) go(links[k].dataset.view); else if (e.key.toLowerCase() === "c") go("settings");
 });
 $("#rail").addEventListener("click", e => { const a = e.target.closest("a[data-view]"); if (a) { e.preventDefault(); go(a.dataset.view); } });
 $("#refresh").addEventListener("click", async () => {
@@ -111,6 +112,7 @@ async function openQuote(sym) {
       <div class="sub ${cls(q.change_pct)}">${q.change >= 0 ? "+" : ""}${q.change.toFixed(2)} (${pct(q.change_pct)}) <span class="dim">· vol ${q.volume.toLocaleString()} · ${esc(q.source)}</span></div></div>
       <div style="margin:14px 0 6px" class="seg" id="periods">${["1mo", "3mo", "6mo", "1y", "5y"].map(p => `<button data-p="${p}" class="${p === "6mo" ? "on" : ""}">${p.toUpperCase()}</button>`).join("")}</div>
       <div id="q-chart"></div>
+      <div class="panel" style="margin-top:14px"><div class="panel-h">Forecast <span class="dim small">next 30 to 180 days</span></div><div id="q-fc"></div></div>
       ${s ? `<div class="panel" style="margin-top:14px"><div class="panel-h">Your position</div>
         <div class="list-row"><span class="dim">Shares</span><span class="num">${s.quantity.toLocaleString()}</span></div>
         <div class="list-row"><span class="dim">Market value</span><span class="num">${usd(s.value, 2)}</span></div>
@@ -126,6 +128,7 @@ async function openQuote(sym) {
     };
     $("#periods").addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; document.querySelectorAll("#periods button").forEach(x => x.classList.toggle("on", x === b)); draw(b.dataset.p); });
     draw("6mo");
+    window.Forecast?.quote(sym, $("#q-fc"));
   } catch (e) { $("#drawer-body").innerHTML = `<div class="empty">Couldn't load ${esc(sym)}</div>`; }
 }
 
@@ -161,6 +164,7 @@ views.overview = async () => {
       <div class="panel kpi"><div class="label">Invested</div><div class="value num" data-count="${s.invested}">${usd(s.invested)}</div><div class="sub dim">across brokerage + retirement</div></div>
       <div class="panel kpi"><div class="label">30-day cash flow</div><div class="value num ${cls(s.cashflow.net)}">${usd(s.cashflow.net)}</div><div class="sub dim">in ${usd(s.cashflow.in)} · out ${usd(-s.cashflow.out)}</div></div>
     </div>
+    <div class="grid g-3 teasers" id="teasers" style="margin-top:14px"></div>
     <div class="grid g-21" style="margin-top:14px">
       <div class="panel"><div class="panel-h">Net worth history <span class="dim small">snapshots every 6h</span></div><div id="nw-chart"></div></div>
       <div class="panel"><div class="panel-h">Allocation</div><div style="display:flex;gap:16px;align-items:center"><div id="alloc"></div><div class="legend" id="alloc-legend" style="flex:1"></div></div></div>
@@ -174,6 +178,7 @@ views.overview = async () => {
   const pts = hist.length > 1 ? hist.map(h => ({ x: h.taken_at.slice(0, 10), y: h.net_worth })) : [{ x: "start", y: s.net_worth }, { x: "now", y: s.net_worth }];
   Charts.line($("#nw-chart"), pts, { height: 230, yFormat: v => "$" + (v / 1000).toFixed(0) + "k", color: "#ffb224" });
   drawAllocation(s);
+  window.Teasers?.mount($("#teasers"));
 };
 
 function drawAllocation(s) {
@@ -631,7 +636,10 @@ views.nexus = async () => {
   if (inflow.length) { const keep = inflow; inflow = []; keep.reverse().forEach(it => arrive({ item: it })); }
 };
 
-const TITLES = { nexus: "Nexus", overview: "Overview", portfolio: "Portfolio", markets: "Markets", screener: "Screener", news: "Newswire", research: "Research Desk", cashflow: "Cash Flow", settings: "Connect accounts" };
+const TITLES = { nexus: "Nexus", overview: "Overview", portfolio: "Portfolio", markets: "Markets", screener: "Screener", news: "Newswire", research: "Research Desk", cashflow: "Cash Flow", forecast: "Forecast", plays: "Money Plays", settings: "Connect accounts" };
+// screens defined in forecast.js / plays.js register here
+const registerView = (key, title, fn) => { views[key] = fn; TITLES[key] = title; };
+Object.entries(window.EXTRA_VIEWS || {}).forEach(([k, v]) => registerView(k, v.title, v.fn));
 const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let renderSeq = 0, building = 0;
 const LIVE = document.getElementById("view"); // the on-screen view; offscreen stages borrow its id while they build

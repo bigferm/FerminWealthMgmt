@@ -22,7 +22,7 @@ Updates: the app runs straight from this folder, which tracks the project's GitH
 
 If you'd rather use a browser, `./run.sh` starts the same hub at http://127.0.0.1:8777. With no accounts connected it runs on realistic demo data.
 
-Keyboard: `1`-`9` switch screens, `/` focuses the command bar, type a ticker (`NVDA`) or a command (`NEWS`, `SCREEN`, `PORT`, `RES`, `TREE`) and press Enter. `Esc` closes the quote drawer.
+Keyboard: `1`-`9` and `0` switch screens (`C` opens Connect accounts), `/` focuses the command bar, type a ticker (`NVDA`) or a command (`NEWS`, `SCREEN`, `PORT`, `RES`, `TREE`, `FCST`, `PLAYS`) and press Enter. `Esc` closes the quote drawer.
 
 ## Screens
 
@@ -36,11 +36,13 @@ Keyboard: `1`-`9` switch screens, `/` focuses the command bar, type a ticker (`N
 | 6 | Newswire | WSJ, CNBC, MarketWatch, Reuters, Yahoo, Seeking Alpha and Fed headlines |
 | 7 | Research Desk | Notes from the three agents, filter, pin, or run an agent now |
 | 8 | Cash Flow | 30-day income, spending by category, transactions |
-| 9 | Connect accounts | Link Robinhood, Schwab, banks (Plaid) or upload a CSV, all in the app |
+| 9 | Forecast | Monte Carlo fan chart, goal odds, stress tests, risk, 90-day cash and net-worth outlook |
+| 0 | Money Plays | Wealth Score, this month's plan, ranked plays, next-best-dollar tool, profile |
+| C | Connect accounts | Link Robinhood, Schwab, banks (Plaid) or upload a CSV, all in the app |
 
 ## Connecting real accounts
 
-Open **Connect accounts** (press `9`, or click "connect" under DEMO data). Each card walks you through linking, step by step. As soon as one account is connected the hub switches from demo data to your real numbers; disconnect everything and it goes back to demo.
+Open **Connect accounts** (press `C`, or click "connect" under DEMO data). Each card walks you through linking, step by step. As soon as one account is connected the hub switches from demo data to your real numbers; disconnect everything and it goes back to demo.
 
 | Source | What you do in the app | Notes |
 |---|---|---|
@@ -89,6 +91,9 @@ hub/
 windows/              installer helpers (shortcuts, finding the real Python)
 web/                  dashboard (plain HTML/CSS/JS, no build step)
   world.js            the Nexus scene (canvas)
+  forecast.js         Forecast screen + quote-drawer forecast
+  plays.js            Money Plays screen + Overview teasers
+  screens.css         styles for those two screens
 tests/                pytest suite, runs offline
 ```
 
