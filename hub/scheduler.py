@@ -3,7 +3,7 @@ import logging
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from . import config, portfolio
+from . import alerts, config, portfolio
 from .agents.researchers import AGENTS
 
 log = logging.getLogger(__name__)
@@ -20,6 +20,7 @@ def start() -> None:
                        id=f"agent-{key}", coalesce=True, max_instances=1)
     _sched.add_job(lambda: (portfolio.refresh(), portfolio.snapshot()), "interval", hours=6,
                    id="snapshot", coalesce=True)
+    _sched.add_job(alerts.evaluate_safe, "interval", minutes=60, id="alerts", coalesce=True, max_instances=1)
     _sched.start()
     log.info("scheduler started with %d jobs", len(_sched.get_jobs()))
 

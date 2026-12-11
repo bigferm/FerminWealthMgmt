@@ -41,3 +41,8 @@ Phone (390x844): ![[nexus-mobile-before-2026-12-11.jpg]] ![[nexus-mobile-after-2
 - Quote drawer gained a Forecast section (cone, outlook, confidence); Overview gained three teasers (Wealth Score, best play, 10-year median).
 - `app.js` got a minimal `registerView` hook; new screens register via `window.EXTRA_VIEWS`. Added a test that the index references and serves the new assets (97 tests pass).
 - Verified with Playwright at 1440x900 and 390x844 against demo data; no console errors. Docs: [[Projects/Fermin-Terminal/Frontend-Screens]].
+
+## 2026-12-11 (product features backend)
+- New backend modules and routers (docs: [[Projects/Fermin-Terminal/Product-APIs]], decisions: [[Decisions/2026-12-11 Product features are deterministic and local]], [[Decisions/2026-12-11 Alerts dedupe and manual assets rollup]]): `brief` (weekly Portfolio Brief + markdown export), `alerts` (9 configurable rules, deduped, hourly scheduler job), `rebalance` (targets, drift, what-if with tax range, plan, tax-lot-lite), `assets` (manual assets and liabilities folded into the rollup), `health` (per-account sync freshness, Schwab re-auth countdown), plus `disclaimers` and a small `lazydb` helper.
+- Existing code touched minimally: `portfolio.summary()` (manual accounts, only when present), `connectors.gather()` (records health), `scheduler.start()` (alerts job). `hub/app.py` and `web/` untouched; the lead registers the five routers (lines in the API doc).
+- 31 new tests in `tests/test_brief.py`, `test_alerts.py`, `test_rebalance.py`, `test_assets.py`, `test_health.py`; full suite 128 pass.

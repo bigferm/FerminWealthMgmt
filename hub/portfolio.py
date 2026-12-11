@@ -1,11 +1,11 @@
 """Rolls every account into one net-worth picture."""
 from collections import defaultdict
 
-from . import connectors, db
+from . import assets as manual_assets, connectors, db
 from .market.cache import ttl_cache
 
 ASSET_LABELS = {"equity": "Stocks", "etf": "Funds & ETFs", "crypto": "Crypto", "cash": "Cash",
-                "option": "Options", "bond": "Bonds"}
+                "option": "Options", "bond": "Bonds", "manual": "Manual assets"}
 
 
 @ttl_cache(120)
@@ -21,6 +21,7 @@ def refresh() -> None:
 @ttl_cache(120)
 def summary() -> dict:
     accounts, txns, errors = _gather()
+    accounts = [*accounts, *manual_assets.as_accounts()]  # manual items; empty list unless the user added some
     assets = sum(a.balance for a in accounts if a.balance > 0)
     liabilities = sum(a.balance for a in accounts if a.balance < 0)
     net = assets + liabilities
@@ -31,6 +32,9 @@ def summary() -> dict:
     for a in accounts:
         if a.holdings or a.type in ("brokerage", "retirement"):
             alloc["cash"] += a.cash
+        elif a.type == "manual":
+            if a.balance > 0:
+                alloc["manual"] += a.balance
         elif a.balance > 0:
             alloc["cash"] += a.balance
         for h in a.holdings:

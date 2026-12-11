@@ -16,6 +16,11 @@ from .agents.researchers import AGENTS, status as agent_status
 from .market import news, quotes
 from .forecast_api import router as forecast_router
 from .advisor_api import router as advisor_router
+from .brief_api import router as brief_router
+from .alerts_api import router as alerts_router
+from .rebalance_api import router as rebalance_router
+from .assets_api import router as assets_router
+from .health_api import router as health_router
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 WEB = config.ROOT / "web"
@@ -45,6 +50,8 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="Fermin Wealth Hub", lifespan=lifespan)
 app.include_router(forecast_router)
 app.include_router(advisor_router)
+for _r in (brief_router, alerts_router, rebalance_router, assets_router, health_router):
+    app.include_router(_r)
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "testserver"}
 
 

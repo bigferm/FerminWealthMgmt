@@ -5,3 +5,5 @@ Back to [[Home]].
 - [[Decisions/2026-12-11 Advisor is rules-based and deterministic]]
 - [[Decisions/2026-12-11 Advisor rates are editable assumptions]]
 - [[Decisions/2026-12-11 Art direction and Nexus performance policy]]
+- [[Decisions/2026-12-11 Product features are deterministic and local]]
+- [[Decisions/2026-12-11 Alerts dedupe and manual assets rollup]]
