@@ -380,7 +380,6 @@ views.nexus = async (root) => {
   const s = await summary().catch(e => { err = e; return null; });
   root.innerHTML = `<div class="title-card" id="hud-worth" aria-live="polite"></div>
     <section class="arrivals" aria-labelledby="inflow-h"><h2 id="inflow-h">Just arrived <span class="meta" id="inflow-meta"></span></h2><div class="list" id="inflow"></div></section>
-    <p class="hint">Drag to turn the tree. Scroll to move closer. Click a light to open it.</p>
     ${onward("nexus")}`;
   if (err) $("#hud-worth", root).innerHTML = `<p class="tc-kicker">Net worth</p>${blockError("net worth", err)}`;
   else updateWorthHud(s, root);
@@ -401,7 +400,7 @@ function updateWorthHud(s = state.summary, root = document) {
   el.innerHTML = `<p class="tc-kicker">Your net worth on ${date}</p><h1 class="tc-figure num" data-live="nexus-nw">${money(s.net_worth, 0).replace(/^(-?)\$/, '$1<span class="cur">$</span>')}</h1>
     <p class="tc-line num ${dir(s.day_change)}">${smoney(s.day_change)} today, ${spct(s.day_change_pct)}</p>
     ${lead ? `<p class="tc-credit">${esc(lead.symbol)} is ${nf(1).format(lead.value / s.net_worth * 100)}% of it, ${spct(lead.gain_pct, 0)} on what you paid</p>` : ""}
-    <p class="tc-credit muted">Across ${s.accounts.length} accounts at ${s.institutions.map(i => esc(i.name)).join(", ")}${isSample(s) ? ". Sample data" : ""}</p>`;
+    ${isSample(s) ? `<p class="tc-credit muted">Sample data</p>` : ""}`;
   const nw = el.querySelector("[data-live='nexus-nw']");
   if (prevText && prevText !== nw.textContent && !reducedMotion) nw.classList.add(s.day_change >= 0 ? "tick-up" : "tick-down");
 }

@@ -27,7 +27,7 @@ const World = (() => {
   let focus = false, hover = null, bloom = 0, frame = 0, last = performance.now();
   let yaw = 0.35, yawVel = reduced ? 0 : 0.045, pitch = 0, drag = null, mouse = { x: 0, y: 0 };
   let onPick = () => {}, onArrive = () => {}, onParallax = () => {};
-  let hiStream = null, motes = [], par = { x: 0, y: 0 }, dirty = true, flash = {}, nextBolt = 0, trunk = null, strands = [];
+  let hiStream = null, motes = [], par = { x: 0, y: 0 }, dirty = true, flash = {}, trunk = null, strands = [];
 
   // camera
   const CAM = { dist: 1380, height: 320, f: 1, cx: 0, cy: 0 };
@@ -37,15 +37,17 @@ const World = (() => {
   // width), yaw turns it, zoom is the player's own scroll-wheel dolly on the Nexus.
   const SHOTS = {
     nexus: { dist: 1850, height: 110, yaw: 0, shift: 0.17 },   // the tree stands right of the title card
-    overview: { dist: 1750, height: 520, yaw: 0.55, shift: 0.24 },
-    portfolio: { dist: 980, height: 600, yaw: -0.7, shift: 0.26 },
-    forecast: { dist: 2600, height: 1100, yaw: -0.25, shift: 0.24 },   // pulled far back and up: the long view
-    markets: { dist: 1150, height: 260, yaw: 1.4, shift: 0.24 },
-    screener: { dist: 1300, height: 420, yaw: 2.1, shift: 0.26 },
-    news: { dist: 2100, height: 820, yaw: -1.3, shift: 0.22 },
-    research: { dist: 820, height: 760, yaw: 0.9, shift: 0.24 },
-    cashflow: { dist: 1000, height: 70, yaw: -2.0, shift: 0.24 },
-    settings: { dist: 1150, height: 30, yaw: 2.8, shift: 0.26 },
+    // off Now the tree is a landmark on the far horizon, so it never tangles with the numbers.
+    // Each chapter still sees it from its own side, so changing chapters is still a camera move.
+    overview: { dist: 4200, height: 150, yaw: 0.55, shift: 0.38 },
+    portfolio: { dist: 4200, height: 150, yaw: -0.7, shift: 0.38 },
+    forecast: { dist: 5200, height: 260, yaw: -0.25, shift: 0.38 },
+    markets: { dist: 4000, height: 130, yaw: 1.4, shift: 0.38 },
+    screener: { dist: 4000, height: 130, yaw: 2.1, shift: 0.38 },
+    news: { dist: 4600, height: 180, yaw: -1.3, shift: 0.38 },
+    research: { dist: 3800, height: 170, yaw: 0.9, shift: 0.38 },
+    cashflow: { dist: 4200, height: 120, yaw: -2.0, shift: 0.38 },
+    settings: { dist: 4200, height: 120, yaw: 2.8, shift: 0.38 },
   };
   const shot = { ...SHOTS.nexus, dist: 3600, height: 1500, yaw: -0.9 }; // the opening: we descend from high above
   let aim = SHOTS.nexus, zoom = 1, moving = true;
@@ -476,8 +478,8 @@ const World = (() => {
 
   // Now and then a bolt arcs off the crown into the dark: built by midpoint displacement in 3D,
   // it flickers for a third of a second and makes its stream flare.
-  function spawnBolt() {
-    const tip = tips[(Math.random() * tips.length) | 0]; if (!tip) return;
+  function spawnBolt(tip) {
+    if (!tip) return;
     const out = [tip.p[0], tip.p[1] * 0.25, tip.p[2]], l = Math.hypot(...out) || 1, len = 260 + Math.random() * 420;
     const end = [tip.p[0] + out[0] / l * len, tip.p[1] + (Math.random() - 0.3) * 160, tip.p[2] + out[2] / l * len];
     const jag = (a, b, depth, amp) => {
@@ -496,7 +498,6 @@ const World = (() => {
   }
 
   function drawBolts(dt, t) {
-    if (focus && !reduced && t > nextBolt) { spawnBolt(); nextBolt = t + 2500 + Math.random() * 4500; }
     for (const k in flash) flash[k] *= Math.pow(0.9, dt / 16.7);
     ctx.globalCompositeOperation = "lighter"; ctx.lineJoin = "round";
     for (let k = bolts.length - 1; k >= 0; k--) {
@@ -515,8 +516,8 @@ const World = (() => {
 
   // ---------- data streams: slow motes of light running from every lit tip down into the trunk ----------
   function drawMotes(dt) {
-    if (reduced || !tips.length) return;
-    const want = focus ? 150 : 70;
+    if (reduced || !tips.length || !focus) return;
+    const want = 150;
     while (motes.length < want) {
       const lit = tips.filter(tp => tp.item), pool = lit.length ? lit : tips, tip = pool[(Math.random() * pool.length) | 0];
       motes.push({ path: pathToTrunk(tip), u: Math.random() * 6, v: 0.004 + Math.random() * 0.006, stream: tip.stream });
@@ -580,9 +581,12 @@ const World = (() => {
   }
 
   function drawLabels() {
+    const named = (hover && hover.stream) || hiStream;
+    if (!focus || !named) return;   // check before touching the context: a shadow left on would blur every later stroke
     ctx.globalCompositeOperation = "source-over";
     ctx.font = "italic 15px 'Times New Roman', 'Liberation Serif', Times, serif"; ctx.textAlign = "center"; ctx.shadowColor = "rgba(0,0,0,.9)"; ctx.shadowBlur = 8;
     mains.forEach(g => {
+      if (g.stream !== named) return;
       const p = g.p, q = project(p[0] * 1.25, p[1] + 40, p[2] * 1.25); if (!q) return;
       const d = depthOf(q.z); if (d < 0.3) return;
       ctx.fillStyle = rgba(STREAM[g.stream].color, 0.25 + 0.6 * d);
@@ -608,6 +612,7 @@ const World = (() => {
       if (c.t >= 1) {
         comets.splice(k, 1);
         const tq = project(...tp); if (tq) sparks.push({ x: tq.x, y: tq.y, r: 0, col: c.col });
+        if (focus && !reduced) spawnBolt(c.tip);   // the strike is the news landing: lightning always means something arrived
         pulses.push(makePulse(c.tip, c.item, c.col, { ...c.opts, speed: (c.opts.speed || 1.6) * (reduced ? 0.5 : 1) }));
       }
     }
