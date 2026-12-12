@@ -4,7 +4,7 @@ A private finance hub that runs on your own computer: Robinhood, Schwab and your
 
 ![Ferminal](docs/ferminal.jpg)
 
-The app is six chapters on a reel at the foot of the screen, numbered I to VI. Behind every chapter stands the same scene: a tree of white fire with a cyan lightning crown on icy dunes under a blue night sky. Each branch is one stream (portfolio, markets, newswire, research, side income, cash flow) and each light on it is one live item. New items arrive as comets, and the price histories of your largest holdings circle the tree as ribbons. Drag to turn the tree, scroll to move closer, click a light to open it.
+The app is seven chapters on a reel at the foot of the screen, numbered I to VII, and every one of them ends in a money move. Behind every chapter stands the same scene: a body drawn like Obsidian's 3D graph, small nodes joined by hairline spindles, floating in violet-black space, with a heart of spindle fibres beating in its chest. Each region is one stream (money moves in the chest, research in the head, portfolio and markets in the arms, cash flow and side income in the legs, the newswire in the gut) and each light is one live item. New items arrive as comets and run along the spindles into the heart, which answers with a harder beat; every beat sends a wave of light back out through the body. Drag to turn it, scroll to move closer, click a light to open it.
 
 ## Install the desktop app (Windows)
 
@@ -22,19 +22,20 @@ Updates: the app runs straight from this folder, which tracks the `desktop` bran
 
 To use a browser instead, `./run.sh` starts the same server at http://127.0.0.1:8777. Ferminal opens empty until you connect an account; set `HUB_MODE=demo` in `.env` to see sample data.
 
-Keyboard: `1` to `6` jump to a chapter, `[` and `]` step back and forward, `7` opens Accounts, `/` focuses the command box. There you can type a ticker (`NVDA`), a command (`NEWS`, `SCREEN`, `PORT`, `CASH`, `FC`, `RES`, `NOW`) or a question (`what if I put $1,000 in NVDA in 2018?`) and press Enter. `Esc` closes the quote drawer.
+Keyboard: `1` to `7` jump to a chapter, `[` and `]` step back and forward, `8` opens Accounts, `/` focuses the command box. There you can type a ticker (`NVDA`), a command (`MOVES`, `NEWS`, `SCREEN`, `PORT`, `CASH`, `FC`, `RES`, `NOW`) or a question (`what if I put $1,000 in NVDA in 2018?`) and press Enter. `Esc` closes the quote drawer.
 
 ## Chapters
 
 | # | Chapter | What it shows |
 |---|---|---|
-| I | Now | Net worth and today's change on a title card over the tree, and a list of what just arrived |
-| II | Holdings | Net worth over time, every position combined across brokers, allocation, and each account |
-| III | Cash | The last 30 days: money in and out, savings rate, spending by day and category, transactions |
-| IV | Future | Where your money could be in 1 to 50 years, with a monthly-contribution control and the **What if** box |
-| V | Markets | Today (indices, sector heatmap, watchlist), Screener (large caps by sector, price and day change) and Wire (headlines by source) |
-| VI | Research | Notes from the three agents; filter, pin, or run an agent now |
-| 7 | Accounts | Link Robinhood, Schwab, banks (Plaid) or upload a CSV, all inside the app |
+| I | Now | Net worth and today's change on a title card beside the body, the next money move, and a list of what just arrived |
+| II | Moves | What to keep, trim, let go of and add, ranked by the dollars they touch: fund overlap, every fund looked through to the companies inside, exposure against a world-weight mix, sectors, fees, cash cushion and Roth IRA, each with its tax catch |
+| III | Holdings | Net worth over time, every position combined across brokers with its verdict, allocation, and each account |
+| IV | Cash | The last 30 days: money in and out, savings rate, spending by day and category, transactions, and any cash move |
+| V | Future | Where your money could be in 1 to 50 years, what fund fees cost over 30, a monthly-contribution control and the **What if** box |
+| VI | Markets | Today (indices, sector heatmap, watchlist, and quotes for the funds that fill your gaps), Screener and Wire |
+| VII | Research | Notes from the three agents (the Investing agent now reviews Ferminal's moves); filter, pin, or run an agent now |
+| 8 | Accounts | Link Robinhood, Schwab, banks (Plaid) or upload a CSV, all inside the app |
 
 ## Forecast and the What if bot
 
@@ -92,8 +93,9 @@ hub/
   updater.py          checks GitHub for new commits, pulls and restarts
 windows/              installer helpers (shortcuts, finding the real Python)
 web/                  front end (plain HTML/CSS/JS, no build step)
-  app.js              the six chapters, the command box and the account forms
-  world.js            the tree scene behind every chapter (canvas)
+  app.js              the seven chapters, the command box and the account forms
+  (hub/advisor.py     the money moves: overlap, look-through exposure, fees, keep or let go)
+  world.js            the body and its spindle heart behind every chapter (canvas)
   ferminal.css        the one stylesheet
 tests/                pytest suite, runs offline
 ```

@@ -1,11 +1,12 @@
 // Ferminal front end. Plain JS, no build step.
-// The app is one journey in six chapters, walked in order along the reel at the foot of the screen:
-//   I   Now        Where does my money stand, and what just arrived?   (the tree, the title card)
-//   II  Holdings   What do I hold, where, and how has it moved?
-//   III Cash       Did more come in than went out this month?
-//   IV  Future     Where is it heading, and what if I had bought X?
-//   V   Markets    How is the market moving? (Today, Screener and Wire are tabs)
-//   VI  Research   What did my agents find?
+// The app is one journey in seven chapters, and every one of them ends in a money move:
+//   I   Now        Where does my money stand, and what is the next move?   (the body and its heart)
+//   II  Moves      What to keep, trim, let go of and add: overlap, exposure, fees, cash
+//   III Holdings   What do I hold, where, and what is the verdict on each?
+//   IV  Cash       Did more come in than went out, and is the cushion big enough?
+//   V   Future     Where is it heading, and what do fees and moves change?
+//   VI  Markets    How is the market moving, and how are the gap fillers priced?
+//   VII Research   What did my agents find?
 // Accounts (linking brokers and banks) sits outside the journey, in the top bar.
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -44,18 +45,19 @@ const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
 // ---------- the journey ----------
 const CHAPTERS = [
   { key: "nexus", n: "I", name: "Now", line: "Where your money stands" },
-  { key: "holdings", n: "II", name: "Holdings", line: "What you own, and where" },
-  { key: "cash", n: "III", name: "Cash", line: "What came in, what went out" },
-  { key: "future", n: "IV", name: "Future", line: "Where it is heading" },
-  { key: "markets", n: "V", name: "Markets", line: "How the market is moving" },
-  { key: "research", n: "VI", name: "Research", line: "What your agents found" },
+  { key: "moves", n: "II", name: "Moves", line: "What to keep, trim and add" },
+  { key: "holdings", n: "III", name: "Holdings", line: "What you own, and the verdict on each" },
+  { key: "cash", n: "IV", name: "Cash", line: "What came in, what went out" },
+  { key: "future", n: "V", name: "Future", line: "Where it is heading" },
+  { key: "markets", n: "VI", name: "Markets", line: "How the market is moving" },
+  { key: "research", n: "VII", name: "Research", line: "What your agents found" },
 ];
 const CHAPTER_OF = { screener: "markets", wire: "markets", accounts: null };
 // old addresses still land somewhere sensible
 const ALIAS = { overview: "holdings", portfolio: "holdings", cashflow: "cash", forecast: "future", news: "wire", settings: "accounts" };
 // each screen is a camera shot in the world (see SHOTS in world.js)
-const SHOT = { nexus: "nexus", holdings: "portfolio", cash: "cashflow", future: "forecast", markets: "markets", screener: "screener", wire: "news", research: "research", accounts: "settings" };
-const TITLES = { nexus: "Now", holdings: "Holdings", cash: "Cash", future: "Future", markets: "Markets", screener: "Markets", wire: "Markets", research: "Research", accounts: "Accounts" };
+const SHOT = { nexus: "nexus", moves: "moves", holdings: "portfolio", cash: "cashflow", future: "forecast", markets: "markets", screener: "screener", wire: "news", research: "research", accounts: "settings" };
+const TITLES = { nexus: "Now", moves: "Moves", holdings: "Holdings", cash: "Cash", future: "Future", markets: "Markets", screener: "Markets", wire: "Markets", research: "Research", accounts: "Accounts" };
 const chapterOf = v => CHAPTERS.find(c => c.key === (v in CHAPTER_OF ? CHAPTER_OF[v] : v)) || null;
 const AGENTS = { investing: "Investing", hustle: "Side income", brief: "Market brief" };
 
@@ -90,6 +92,23 @@ function summary(force) {
   summaryReq = api("/api/summary").then(s => { state.summary = s; state.summaryAt = new Date(); auditSummary(s); if (s.cached_at) freshen(); return s; }).finally(() => { summaryReq = null; });
   return summaryReq;
 }
+// the advisor's verdicts: fetched once per summary, shared by every chapter that ends in a move
+let movesReq = null;
+function moves(force) {
+  if (state.moves && !force && state.movesFor === state.summaryAt) return Promise.resolve(state.moves);
+  if (!movesReq) movesReq = api("/api/moves").then(m => { state.moves = m; state.movesFor = state.summaryAt; return m; }).finally(() => { movesReq = null; });
+  return movesReq;
+}
+const VERDICT = { keep: "Keep", trim: "Trim", let_go: "Let go", harvest: "Harvest", add: "Add", open: "Open", balance: "Balance", deploy: "Put to work", save: "Save" };
+// one move, set as a short block: the verb, the move, the dollars it touches, why, and the tax catch
+const moveBlock = (m, i, big = false) => `<article class="move ${big ? "lead" : ""} k-${esc(m.kind)}" data-key="mv:${esc(m.id)}">
+  <span class="mv-n num">${i + 1}</span><span class="mv-k">${VERDICT[m.kind] || m.kind}</span>
+  <h3 class="mv-t">${m.symbol ? `<button type="button" class="sym-link" data-sym="${esc(m.symbol)}">${esc(m.title)}</button>` : esc(m.title)}</h3>
+  ${m.amount ? `<span class="mv-a num">${money(m.amount, 0)}</span>` : ""}
+  <p class="mv-w">${esc(m.why)}</p>${m.tax ? `<p class="mv-x">${esc(m.tax)}</p>` : ""}</article>`;
+// the move a chapter ends on: one line that takes you to Moves
+const nextMove = (list, lead = "Next move") => list?.length ? `<a class="next-move" href="#moves" data-view="moves"><span class="nm-k">${lead}</span><span class="nm-t">${esc(list[0].title)}</span>${list[0].amount ? `<span class="nm-a num">${money(list[0].amount, 0)}</span>` : ""}</a>` : "";
+
 // on launch the hub may answer at once with last session's saved summary (it carries cached_at);
 // ask again every 2 seconds until the live one replaces it, then quietly redraw what shows it
 let freshTimer = null, freshTries = 0;
@@ -147,7 +166,8 @@ function placeBead() {
 
 const COMMANDS = { NEWS: "wire", N: "wire", WIRE: "wire", SCREEN: "screener", EQS: "screener", PORT: "holdings", PF: "holdings", HOLD: "holdings",
   MKT: "markets", WEI: "markets", NEXUS: "nexus", NOW: "nexus", TREE: "nexus", HOME: "nexus", RES: "research", AI: "research", CASH: "cash",
-  CONN: "accounts", CONNECT: "accounts", LINK: "accounts", ACCOUNTS: "accounts", FC: "future", FORECAST: "future", FUTURE: "future", WHATIF: "future", WI: "future" };
+  CONN: "accounts", CONNECT: "accounts", LINK: "accounts", ACCOUNTS: "accounts", FC: "future", FORECAST: "future", FUTURE: "future", WHATIF: "future", WI: "future",
+  MOVES: "moves", MOVE: "moves", ADVICE: "moves", KEEP: "moves", OVERLAP: "moves", EXPOSURE: "moves" };
 
 $("#cmd").addEventListener("submit", e => {
   e.preventDefault();
@@ -166,7 +186,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "/") { e.preventDefault(); $("#cmd-input").focus(); return; }
   const n = parseInt(e.key, 10);
   if (n >= 1 && n <= CHAPTERS.length) go(CHAPTERS[n - 1].key);
-  else if (n === 7) go("accounts");
+  else if (n === 8) go("accounts");
   else if ((e.key === "]" || e.key === "[") && chapterOf(state.view)) {
     const i = CHAPTERS.indexOf(chapterOf(state.view)) + (e.key === "]" ? 1 : -1);
     if (CHAPTERS[i]) go(CHAPTERS[i].key);
@@ -334,12 +354,13 @@ function holdingsTable(rows, { sortable = false, id = "hold" } = {}) {
     ? `<th class="sort ${n ? "n" : ""} ${cls}" ${st.key === k ? `aria-sort="${st.desc ? "descending" : "ascending"}"` : ""}><button type="button" data-sort="${k}" data-fk="${id}:sort:${k}"><span class="lbl">${label}</span>${st.key === k ? `<span class="arrow" aria-hidden="true">${st.desc ? "↓" : "↑"}</span>` : ""}</button></th>`
     : `<th class="${n ? "n" : ""} ${cls}">${label}</th>`;
   if (!rows.length) return `<div class="empty">No positions here. This institution holds cash only.</div>`;
-  return `<div class="table-wrap"><table class="rt holdings"><thead><tr>${head(null, "Symbol")}${head(null, "Shares", 1, "hide-md")}${head("value", "Value", 1)}${head("day_change_pct", "Today", 1)}${head("gain", "Gain", 1)}${head("weight", "Weight", 1)}${head(null, "Held at", 0, "hide-md")}</tr></thead><tbody>
+  return `<div class="table-wrap"><table class="rt holdings"><thead><tr>${head(null, "Symbol")}${head(null, "Shares", 1, "hide-md")}${head("value", "Value", 1)}${head("day_change_pct", "Today", 1)}${head("gain", "Gain", 1)}${head("weight", "Weight", 1)}${head(null, "Verdict")}${head(null, "Held at", 0, "hide-md")}</tr></thead><tbody>
   ${rows.map(h => `<tr class="click" tabindex="0" data-sym="${esc(h.symbol)}" data-key="h:${esc(h.symbol)}" aria-label="${esc(h.symbol)}, open quote">
     <td class="sym">${esc(h.symbol)}<span class="sub">${esc(h.name)}</span></td><td class="n num hide-md">${qty(h.quantity)}</td>
     <td class="n num strong" data-live="v:${esc(h.symbol)}">${money(h.value)}</td><td class="n num ${dir(h.day_change_pct)}">${spct(h.day_change_pct)}</td>
     <td class="n num">${smoney(h.gain)}<span class="sub">${spct(h.gain_pct, 1)}</span></td>
     <td class="n"><span class="weight num">${nf(1).format(h.weight)}%<i style="--w:${Math.min(100, h.weight * 4).toFixed(1)}%"></i></span></td>
+    <td>${state.verdicts?.[h.symbol] ? `<span class="verdict v-${state.verdicts[h.symbol].verdict}" title="${esc(state.verdicts[h.symbol].reason)}">${VERDICT[state.verdicts[h.symbol].verdict]}</span>` : dash}</td>
     <td class="meta hide-md">${h.accounts.map(esc).join(", ")}</td></tr>`).join("")}</tbody></table></div>`;
 }
 
@@ -395,19 +416,60 @@ function updateWorthHud(s = state.summary, root = document) {
       <div class="acts"><a class="btn primary" href="#accounts" data-view="accounts">Connect an account</a></div>`;
     return;
   }
-  const lead = s.top_holdings[0];
+  if (!state.moves || state.movesFor !== state.summaryAt) moves().then(m => { const b = $("#tc-move"); if (b) b.innerHTML = nextMove(m.moves); }).catch(() => {});
   const prevText = el.querySelector("[data-live='nexus-nw']")?.textContent;
   el.innerHTML = `<p class="tc-kicker">Your net worth on ${date}</p><h1 class="tc-figure num" data-live="nexus-nw">${money(s.net_worth, 0).replace(/^(-?)\$/, '$1<span class="cur">$</span>')}</h1>
     <p class="tc-line num ${dir(s.day_change)}">${smoney(s.day_change)} today, ${spct(s.day_change_pct)}</p>
-    ${lead ? `<p class="tc-credit">${esc(lead.symbol)} is ${nf(1).format(lead.value / s.net_worth * 100)}% of it, ${spct(lead.gain_pct, 0)} on what you paid</p>` : ""}
+    <div id="tc-move">${nextMove(state.moves?.moves)}</div>
     ${isSample(s) ? `<p class="tc-credit muted">Sample data</p>` : ""}`;
   const nw = el.querySelector("[data-live='nexus-nw']");
   if (prevText && prevText !== nw.textContent && !reducedMotion) nw.classList.add(s.day_change >= 0 ? "tick-up" : "tick-down");
 }
 
-// II. Holdings: net worth over time, what is held, and in which account
+// II. Moves: what to keep, trim, let go of and add, and why
+views.moves = async (root) => {
+  const [s, m] = await Promise.all([summary(), moves(true)]);
+  if (!s.accounts.length) { root.innerHTML = `${vhead("moves")}${noAccounts("what to keep, trim and add")}${onward("moves")}`; return; }
+  const list = m.moves, ex = m.exposure;
+  const outside = ex ? ex.mix.filter(e => e.key === "intl" || e.key === "em").reduce((a, e) => a + e.pct, 0) : 0;
+  const tally = k => m.holdings.filter(h => h.verdict === k).length;
+  root.innerHTML = `
+    ${vhead("moves", { finding: list.length ? `Start here: ${esc(list[0].title)}.` : "Nothing to change. Every holding earns its place, and the mix covers the market.",
+      sub: m.ready ? `${tally("keep")} to keep, ${tally("trim")} to trim, ${tally("let_go")} to let go of, out of ${m.holdings.length} positions. ${synced()}` : "",
+      sample: isSample(s) })}
+    ${m.ready ? `<div class="figures" aria-label="The shape of your money">
+      <div class="fig"><div class="fig-l">Moves</div><div class="fig-v num">${list.length}</div><div class="fig-d">Ranked by what they change</div></div>
+      <div class="fig"><div class="fig-l">Independent bets</div><div class="fig-v num">${nf(1).format(ex.effective_bets)}</div><div class="fig-d">What your positions add up to once overlap is counted</div></div>
+      <div class="fig"><div class="fig-l">Outside the US</div><div class="fig-v num">${nf(0).format(outside)}%</div><div class="fig-d">The world market is about 37%</div></div>
+      <div class="fig"><div class="fig-l">Fund fees</div><div class="fig-v num">${money(m.fees.per_year, 0)}</div><div class="fig-d num">a year, ${money(m.fees.thirty_years, 0)} over 30 years</div></div>
+    </div>` : ""}
+    ${list.length ? section("The moves, in order", `<div class="moves">${list.map((x, i) => moveBlock(x, i, i === 0)).join("")}</div>
+      <p class="disclaimer">Research, not advice. Ferminal reads your accounts and never trades; you make every move yourself.</p>`, { id: "mv-h", meta: `${list.length} moves` }) : ""}
+    ${m.ready ? `
+    ${section("Keep or let go", `<div class="table-wrap"><table class="rt verdicts"><thead><tr><th>Symbol</th><th>Verdict</th><th>Why</th><th class="n">Weight</th><th class="n hide-md">Fee</th></tr></thead><tbody>
+      ${[...m.holdings].sort((a, b) => ["let_go", "trim", "harvest", "keep"].indexOf(a.verdict) - ["let_go", "trim", "harvest", "keep"].indexOf(b.verdict) || b.value - a.value).map(h => `<tr class="click" tabindex="0" data-sym="${esc(h.symbol)}" data-key="v:${esc(h.symbol)}">
+        <td class="sym">${esc(h.symbol)}<span class="sub">${esc(h.fund || h.name)}</span></td><td><span class="verdict v-${h.verdict}">${VERDICT[h.verdict]}</span></td>
+        <td class="why">${esc(h.reason)}</td><td class="n num">${nf(1).format(h.weight)}%</td><td class="n num hide-md">${h.er != null ? nf(2).format(h.er) + "%" : dash}</td></tr>`).join("")}</tbody></table></div>`, { id: "kv-h" })}
+    <div class="split">
+      ${section("Exposure, funds looked through", `<div class="mix">${ex.mix.filter(e => e.pct || e.target).map(e => `<div class="mix-row ${e.pct < e.target - 6 ? "short" : e.pct > e.target + 15 ? "over" : ""}">
+          <span class="t">${esc(e.label)}</span><span class="track"><i style="width:${Math.min(100, e.pct)}%"></i>${e.target ? `<b style="left:${e.target}%" title="Target ${e.target}%"></b>` : ""}</span>
+          <span class="num">${nf(0).format(e.pct)}%</span><span class="num muted">${e.target ? `of ${e.target}` : ""}</span></div>`).join("")}</div>
+        <p class="foot">The tick marks a long-horizon mix close to world market weights. Where a bar falls short, point new money there.</p>`, { id: "ex-h", cls: "wide" })}
+      ${section("Overlap", m.overlaps.length ? `<div class="list">${m.overlaps.map(o => `<div class="li"><span class="t"><span class="lbl">${esc(o.a)} and ${esc(o.b)}</span><span class="bar2 ${o.pct >= 80 ? "lead" : ""}" style="width:${o.pct}%"></span></span><span class="num">${o.pct}%</span></div>`).join("")}</div>
+        <p class="foot">Share of one fund's money in the same companies as the other. Over 80% is paying twice for one exposure.</p>` : '<div class="empty">No two funds hold the same companies.</div>', { id: "ov-h" })}
+    </div>
+    <div class="split">
+      ${section("What you really own", `<div class="table-wrap"><table class="rt"><thead><tr><th>Company</th><th class="n">In all</th><th class="n">Direct</th><th>Through</th></tr></thead><tbody>
+        ${ex.lookthrough.map(r => `<tr class="click" tabindex="0" data-sym="${esc(r.symbol)}" data-key="lt:${esc(r.symbol)}"><td class="sym">${esc(r.symbol)}</td><td class="n num ${r.pct > 10 ? "down" : "strong"}">${nf(1).format(r.pct)}%</td><td class="n num">${r.direct_pct ? nf(1).format(r.direct_pct) + "%" : dash}</td><td class="meta">${r.via.map(([f, p]) => `${esc(f)} ${nf(1).format(p)}%`).join(", ") || dash}</td></tr>`).join("")}</tbody></table></div>`, { id: "lt-h", cls: "wide", meta: "Single companies, counting what sits inside your funds" })}
+      ${section("Sectors", `<div class="list">${ex.sectors.slice(0, 9).map((x, i) => `<div class="li"><span class="t"><span class="lbl">${esc(x.name)}</span><span class="bar2 ${i ? "" : "lead"}" style="width:${Math.min(100, x.pct * 2)}%"></span></span><span class="num">${nf(0).format(x.pct)}%</span></div>`).join("")}</div>`, { id: "se-h" })}
+    </div>` : ""}
+    ${onward("moves")}`;
+};
+
+// III. Holdings: net worth over time, what is held, and in which account
 views.holdings = async (root) => {
-  const [s, hist] = await Promise.all([summary(), opt(api("/api/networth/history"))]);
+  const [s, hist, mv] = await Promise.all([summary(), opt(api("/api/networth/history")), opt(moves(), { holdings: [], moves: [] })]);
+  state.verdicts = Object.fromEntries((mv.holdings || []).map(h => [h.symbol, h]));
   if (!s.accounts.length) { root.innerHTML = `${vhead("holdings")}${noAccounts("your net worth, allocation and holdings")}${onward("holdings")}`; return; }
   const inst = state.portfolioInst && s.institutions.some(i => i.name === state.portfolioInst) ? state.portfolioInst : "";
   const accts = s.accounts.filter(a => !inst || a.institution === inst);
@@ -440,6 +502,7 @@ views.holdings = async (root) => {
       <div class="fig"><div class="fig-l">Invested</div><div class="fig-v num">${money(s.invested)}</div></div>
       <div class="fig"><div class="fig-l">Owed</div><div class="fig-v num">${money(Math.abs(s.liabilities || 0))}</div></div>
     </div>
+    ${nextMove(mv.moves?.filter(x => x.symbol && s.top_holdings.some(h => h.symbol === x.symbol)), "Move on a holding")}
     ${section("Net worth over time", `<div class="chart" id="nw-chart"></div><div id="nw-range-slot"></div>`, { id: "nw-h" })}
     <div class="split">
       ${section(inst ? `Held at ${esc(inst)}` : "Everything you hold", `${tabs("pf-tabs", [{ key: "", label: "All", count: positions("") }, ...s.institutions.map(i => ({ key: i.name, label: i.name, count: positions(i.name) }))], inst, "Institutions")}${holdingsTable(rows, { sortable: true })}`,
@@ -492,7 +555,7 @@ function aggregate(accts) {
 
 // III. Cash
 views.cash = async (root) => {
-  const s = await summary();
+  const [s, mv] = await Promise.all([summary(), opt(moves(), { moves: [] })]);
   if (!s.accounts.length) { root.innerHTML = `${vhead("cash")}${noAccounts("your income and spending")}${onward("cash")}`; return; }
   const cf = s.cashflow, cats = cf.categories, out = -cf.out;
   const today = new Date(), first = new Date(today - 29 * 864e5);
@@ -517,6 +580,7 @@ views.cash = async (root) => {
       <div class="fig"><div class="fig-l">Kept</div><div class="fig-v num ${cf.net < 0 ? "down" : ""}">${smoney(cf.net)}</div></div>
       <div class="fig"><div class="fig-l">Savings rate</div><div class="fig-v num">${cf.in ? rate + "%" : dash}</div><div class="fig-d">What you kept, as a share of what came in</div></div>
     </div>
+    ${(c => c.length ? `<div class="moves">${c.map((x, i) => moveBlock(x, i)).join("")}</div>` : "")((mv.moves || []).filter(x => ["save", "deploy", "open"].includes(x.kind)))}
     <div class="split">
       ${section("Spending by day", `<div class="chart" id="spend"></div>`, { id: "ds-h", cls: "wide" })}
       ${section("By category", cats.length ? `<div class="list">${cats.map((c, i) => `<button type="button" class="li act" data-cat="${esc(c.name)}" data-fk="cat:${esc(c.name)}" aria-pressed="${c.name === cat}"><span class="t"><span class="lbl">${esc(c.name)}</span><span class="bar2 ${i ? "" : "lead"}" style="width:${(c.amount / cats[0].amount * 100).toFixed(1)}%"></span></span><span class="r num"><span class="muted">${out ? Math.round(c.amount / out * 100) : 0}%</span> ${money(c.amount)}</span></button>`).join("")}</div>`
@@ -537,7 +601,7 @@ views.cash = async (root) => {
 const FC_RANGES = [["10", "10 years"], ["20", "20 years"], ["30", "30 years"], ["50", "50 years"]];
 const fcLabel = y => (y === 0 ? "Today" : y === 1 ? "1 year" : `${y} years`);
 const bigMoney = v => (Math.abs(v) >= 1e6 ? kmoney(v) : money(v, 0));
-const WHATIF_EXAMPLES = ["What if I put $1,000 in NVDA in 2018?", "$500 a month in VOO for 30 years", "$10k in AAPL vs MSFT for 10 years", "What if I bought bitcoin 5 years ago with $2k?"];
+const WHATIF_EXAMPLES = ["$625 a month in VOO for 40 years", "What if I put $1,000 in NVDA in 2018?", "$500 a month in VOO for 30 years", "$10k in AAPL vs MSFT for 10 years", "What if I bought bitcoin 5 years ago with $2k?"];
 const fcSaved = () => { try { return JSON.parse(localStorage.getItem("fc") || "{}"); } catch { return {}; } };
 Object.assign(state, { fc: { monthly: 0, real: false, range: "30", ...fcSaved() }, fcData: null, whatifs: [], fcOverlay: null });
 
@@ -556,10 +620,12 @@ function fcHead(s, fc) {
 }
 
 views.future = async (root) => {
-  const [s, fc] = await Promise.all([summary(), loadForecast()]);
+  const [s, fc, mv] = await Promise.all([summary(), loadForecast(), opt(moves(), {})]);
   const f = state.fc;
   root.innerHTML = `
     ${fcHead(s, fc)}
+    ${mv.fees?.per_year ? `<a class="next-move" href="#moves" data-view="moves"><span class="nm-k">Fees</span><span class="nm-t">Fund fees take ${money(mv.fees.per_year, 0)} a year. Left invested, that is ${money(mv.fees.thirty_years, 0)} over 30 years.</span></a>` : ""}
+    ${nextMove(mv.moves?.filter(x => x.kind === "open" || x.kind === "deploy"), "Grows this line")}
     <form class="filters fc-controls" id="fc-form" autocomplete="off">
       <label class="fld"><span>Add each month</span><input class="f num" name="monthly" data-fk="fc:monthly" type="number" min="0" step="50" inputmode="decimal" value="${f.monthly || ""}" placeholder="0"></label>
       <div class="chips" role="group" aria-label="Quick amounts">${[0, 100, 250, 500, 1000].map(v => `<button type="button" class="chip" data-monthly="${v}" aria-pressed="${+f.monthly === v}">${v ? "$" + v : "Nothing"}</button>`).join("")}</div>
@@ -670,7 +736,9 @@ function drawWhatifLog(root = document) {
 const marketTabs = sel => `<nav class="tabs subnav" id="mk-tabs" aria-label="Markets">${[["markets", "Today"], ["screener", "Screener"], ["wire", "Wire"]].map(([k, l]) => `<a href="#${k}" data-view="${k}" data-fk="mk:${k}" ${k === sel ? 'aria-selected="true"' : 'aria-selected="false"'}><span class="lbl">${l}</span></a>`).join("")}<i class="filament" aria-hidden="true"></i></nav>`;
 
 views.markets = async (root) => {
-  const [idx, wl, heat] = await Promise.all([api("/api/market/indices"), opt(api("/api/market/watchlist")), opt(api("/api/market/heatmap"))]);
+  const [idx, wl, heat, mv] = await Promise.all([api("/api/market/indices"), opt(api("/api/market/watchlist")), opt(api("/api/market/heatmap")), opt(moves(), { moves: [] })]);
+  const fillers = [...new Set((mv.moves || []).filter(x => x.kind === "add").map(x => x.symbol))];
+  const fq = (await Promise.all(fillers.map(sym => api(`/api/market/quote/${encodeURIComponent(sym)}`).then(r => r.quote).catch(() => null)))).filter(Boolean);
   const src = idx[0]?.source || "the market feed";
   const sample = idx.some(q => q.source === "demo");
   let wrows = failed(wl) ? [] : [...wl];
@@ -689,6 +757,7 @@ views.markets = async (root) => {
         ${failed(wl) ? blockError("the watchlist", wl.__error) : wrows.length ? `<div class="list">${wrows.map(q => `<button type="button" class="li act three" data-sym="${esc(q.symbol)}" data-key="w:${esc(q.symbol)}"><span class="t">${esc(q.symbol)}</span><span class="num muted" data-live="w:${esc(q.symbol)}">${price(q.price)}</span><span class="num ${dir(q.change_pct)}">${spct(q.change_pct)}</span></button>`).join("")}</div>` : '<div class="empty">The watchlist is empty.</div>'}
         <p class="foot">Set WATCHLIST in .env to change these tickers.</p>`, { id: "wl-h" })}
     </div>
+    ${fq.length ? section("Funds that fill your gaps", `<div class="list">${fq.map(q => `<button type="button" class="li act three" data-sym="${esc(q.symbol)}" data-key="g:${esc(q.symbol)}"><span class="t">${esc(q.symbol)} <span class="muted">${esc((mv.moves.find(x => x.symbol === q.symbol) || {}).title || "")}</span></span><span class="num muted">${price(q.price)}</span><span class="num ${dir(q.change_pct)}">${spct(q.change_pct)}</span></button>`).join("")}</div>`, { id: "gf-h", meta: "From Moves" }) : ""}
     ${onward("markets")}`;
   root.querySelectorAll("#wl-sort [data-tab]").forEach(b => b.addEventListener("click", () => { state.watchSort = b.dataset.tab; render(); }));
 };
@@ -1016,9 +1085,11 @@ async function feedWorld(firstLoad) {
   const o = (p, empty) => p.catch(() => empty);
   const [s, newsItems, res, idx, wl] = await Promise.all([o(summary(!firstLoad), null), o(api("/api/news?limit=40"), []), o(api("/api/research?limit=60"), { notes: [] }),
     o(api("/api/market/indices"), []), o(api("/api/market/watchlist"), [])]);
+  const mv = s ? await o(moves(), { moves: [] }) : { moves: [] };
   lastCheck = new Date();
   if (!s) { drawInflow(); return; }
   const data = {
+    moves: mv.moves.map(m => ({ id: "mv:" + m.id + ":" + Math.round(m.amount), title: m.title, sub: `${VERDICT[m.kind] || m.kind}${m.amount ? `, ${money(m.amount, 0)}` : ""}`, action: { view: "moves" } })),
     portfolio: s.top_holdings.map(h => ({ id: "h:" + h.symbol, title: `${h.symbol}  ${money(h.value)}`, sub: `${spct(h.day_change_pct)} today, ${spct(h.gain_pct, 1)} on cost`, change: h.day_change_pct, weight: h.weight, action: { quote: h.symbol } })),
     markets: [...idx, ...wl].map(q => ({ id: "m:" + q.symbol, title: `${q.name || q.symbol}  ${price(q.price)}`, sub: `${spct(q.change_pct)} today`, change: q.change_pct, action: { quote: q.symbol } })),
     news: newsItems.map(n => ({ id: "n:" + (n.link || n.title), title: n.title, sub: n.source, action: { link: n.link } })),

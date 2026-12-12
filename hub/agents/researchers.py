@@ -31,7 +31,8 @@ def _portfolio_context() -> str:
         return ""
     alloc = ", ".join(f"{a['label']} {a['pct']:.0f}%" for a in s["allocation"])
     top = ", ".join(f"{h['symbol']} {h['weight']:.1f}%" for h in s["top_holdings"][:10])
-    return f"Allocation: {alloc}. Top positions by weight: {top}."
+    from ..advisor import context_for_agents
+    return f"Allocation: {alloc}. Top positions by weight: {top}. {context_for_agents()}"
 
 
 class Agent:
@@ -80,7 +81,8 @@ class InvestingAgent(Agent):
         return (f"Today is {date.today():%B %d, %Y}. My portfolio: {_portfolio_context() or 'no accounts connected yet'}\n"
                 "Research and write: (1) one or two long-term (3-10 year) investment ideas with a thesis, "
                 "valuation context and what would break the thesis; (2) any concentration or rebalancing "
-                "concern in my portfolio; (3) one tax-advantaged or low-cost index angle worth considering.")
+                "concern in my portfolio, checking Ferminal's moves above and saying where you disagree; (3) one fund or stock that "
+                "fills the biggest exposure gap named above, with its ticker and expense ratio.")
 
     def demo_notes(self):
         return [
@@ -102,7 +104,8 @@ class HustleAgent(Agent):
 
     def prompt(self) -> str:
         return (f"Today is {date.today():%B %d, %Y}. Find 4 current, legitimate ways for one person in the "
-                "US to earn extra money this month. Mix: a bank/brokerage sign-up bonus that is live now, a "
+                "US to earn extra money this month. Who I am: an accounting and tax student who builds AI tools, with up to "
+                "10 hours a week; my edge is tax knowledge plus AI, and I sell through firms rather than to the public. Mix: a bank/brokerage sign-up bonus that is live now, a "
                 "skill-based freelance or gig angle, a low-cost online side business, and one cash-yield "
                 "move (high-yield savings, T-bills, rewards). For each give realistic $ upside, time cost, "
                 "and the catch. Skip anything that looks like a scam, MLM or gambling.")

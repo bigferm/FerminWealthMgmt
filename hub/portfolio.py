@@ -111,11 +111,13 @@ def _compute() -> dict:
             day_change += h.value * h.day_change_pct / (100 + h.day_change_pct)
             row = by_symbol.setdefault(h.symbol, {"symbol": h.symbol, "name": h.name, "value": 0.0,
                                                   "cost_basis": 0.0, "quantity": 0.0,
-                                                  "day_change_pct": h.day_change_pct, "accounts": []})
+                                                  "day_change_pct": h.day_change_pct, "asset_class": h.asset_class,
+                                                  "accounts": [], "account_types": []})
             row["value"] += h.value
             row["cost_basis"] += h.cost_basis
             row["quantity"] += h.quantity
             row["accounts"].append(a.institution)
+            row["account_types"].append(a.type)
 
     top = sorted(by_symbol.values(), key=lambda r: -r["value"])
     for r in top:
@@ -123,6 +125,7 @@ def _compute() -> dict:
         r["gain"] = r["value"] - r["cost_basis"]
         r["gain_pct"] = (r["value"] / r["cost_basis"] - 1) * 100 if r["cost_basis"] else 0
         r["accounts"] = sorted(set(r["accounts"]))
+        r["account_types"] = sorted(set(r["account_types"]))
         for k in ("value", "cost_basis", "gain", "gain_pct", "weight"):
             r[k] = round(r[k], 2)
 

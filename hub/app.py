@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
-from . import config, connect, connectors, db, forecast, portfolio, scheduler, updater
+from . import advisor, config, connect, connectors, db, forecast, portfolio, scheduler, updater
 from .agents.researchers import AGENTS, status as agent_status
 from .market import news, quotes
 
@@ -87,6 +87,12 @@ def _changed():
 @app.get("/api/summary")
 def api_summary():
     return portfolio.summary()
+
+
+@app.get("/api/moves")
+def api_moves():
+    """What to keep, trim, let go of and add: overlap, look-through exposure, fees and cash."""
+    return advisor.analyze()
 
 
 @app.post("/api/refresh")
