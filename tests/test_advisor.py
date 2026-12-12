@@ -61,3 +61,10 @@ def test_agent_context_has_no_dollars():
         assert "$" not in adv.context_for_agents()
     finally:
         adv.portfolio.summary = orig
+
+
+def test_funds_are_never_single_stocks():
+    # VOOG is in the table; an unknown ETF is recognised by its asset class or name, not run through the 10% stock rule
+    a = advisor.analyze(summary(h("VOOG", 6000, cls="equity"), h("ZZZQ", 4000, cls="equity") | {"name": "Example Growth ETF"}))
+    assert not any(m["kind"] == "trim" and m["symbol"] in ("VOOG", "ZZZQ") for m in a["moves"])
+    assert not any(r["symbol"] in ("VOOG", "ZZZQ") for r in a["exposure"]["lookthrough"])

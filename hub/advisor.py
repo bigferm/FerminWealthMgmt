@@ -72,6 +72,11 @@ FAMILIES = {
     "financials": {"label": "US financials", "top": {"BRK-B": 12, "JPM": 10, "V": 8, "MA": 6}, "sectors": {"Financials": 100}, "size": {"large": 100}},
     "energy": {"label": "US energy", "top": {"XOM": 23, "CVX": 16}, "sectors": {"Energy": 100}, "size": {"large": 100}},
     "health": {"label": "US healthcare", "top": {"LLY": 12, "UNH": 7, "JNJ": 6, "ABBV": 6}, "sectors": {"Healthcare": 100}, "size": {"large": 100}},
+    "us_value": {"label": "US large value", "top": {"BRK-B": 3.5, "JPM": 3, "XOM": 2.2, "JNJ": 1.8, "WMT": 1.6, "PG": 1.6, "UNH": 1.5,
+                 "ABBV": 1.4, "HD": 1.3, "BAC": 1.2}, "sectors": {"Financials": 22, "Healthcare": 15, "Industrials": 14, "Consumer staples": 9,
+                 "Energy": 8, "Technology": 9, "Utilities": 5, "Communication": 4, "Consumer cyclical": 5, "Materials": 4, "Real estate": 5},
+                 "size": {"large": 100}},
+    "fund": {"label": "Fund", "size": {"large": 100}},   # a fund Ferminal has no look-through data for
     "bonds": {"label": "Bonds", "asset": "bonds"},
     "tbills": {"label": "Treasury bills", "asset": "cash"},
     "reit": {"label": "Real estate (REITs)", "asset": "real_estate"},
@@ -95,8 +100,17 @@ FUNDS = {
     "BND": ("bonds", .03), "AGG": ("bonds", .03), "SCHZ": ("bonds", .03), "FXNAX": ("bonds", .025), "BNDX": ("bonds", .07),
     "SGOV": ("tbills", .09), "BIL": ("tbills", .1356), "SHV": ("tbills", .15), "USFR": ("tbills", .15), "VNQ": ("reit", .13),
     "SCHH": ("reit", .07), "GLD": ("gold", .40), "IAU": ("gold", .25), "IBIT": ("bitcoin", .25), "FBTC": ("bitcoin", .25),
-    "GBTC": ("bitcoin", 1.5),
+    "GBTC": ("bitcoin", 1.5), "VOOG": ("us_growth", .07), "IVW": ("us_growth", .18), "IWY": ("us_growth", .20), "SPMO": ("us_growth", .13),
+    "SCHX": ("sp500", .03), "VV": ("sp500", .04), "MGC": ("sp500", .07), "IWB": ("sp500", .15), "RSP": ("sp500", .20),
+    "SPTM": ("us_total", .03), "IWV": ("us_total", .20), "ESGV": ("us_total", .09), "VTV": ("us_value", .04), "VOOV": ("us_value", .10),
+    "SPYV": ("us_value", .04), "IWD": ("us_value", .19), "SCHV": ("us_value", .04), "DIA": ("us_value", .16), "IXN": ("tech", .41),
+    "SCHM": ("mid", .04), "QQQJ": ("mid", .15), "VXF": ("small", .05), "VIOO": ("small", .07), "SPSM": ("small", .03),
+    "SPDW": ("intl_dev", .03), "EFA": ("intl_dev", .32), "VSS": ("intl_total", .07), "EEM": ("em", .70), "ACWI": ("global", .32),
+    "SPGM": ("global", .09), "VTWAX": ("global", .10), "TLT": ("bonds", .15), "IEF": ("bonds", .15), "VTEB": ("bonds", .03),
+    "SCHP": ("bonds", .03), "VGIT": ("bonds", .04), "IUSB": ("bonds", .06), "BOXX": ("tbills", .19), "SPAXX": ("tbills", .42),
+    "VMFXX": ("tbills", .11), "SWVXX": ("tbills", .34),
 }
+FUND_WORDS = (" ETF", " INDEX", " FUND", " TRUST", " PORTFOLIO", "ISHARES", "VANGUARD", "SPDR", "INVESCO")
 # the cheapest broad fund to swap into, by family
 CHEAPEST = {"sp500": "VOO", "us_total": "VTI", "nasdaq100": "QQQM", "us_growth": "SCHG", "tech": "VGT", "intl_total": "VXUS",
             "intl_dev": "VEA", "em": "VWO", "small": "VB", "bitcoin": "IBIT", "gold": "IAU", "innovation": "SCHG", "semis": "VGT"}
@@ -135,8 +149,12 @@ GAP_FILL = {"intl": ("VXUS", "every developed and emerging market outside the US
 
 
 def _family(h: dict) -> str | None:
+    """The fund family, "fund" for a fund not in the table (never treat a fund as a single stock), else None."""
     f = FUNDS.get(h["symbol"].upper())
-    return f[0] if f else None
+    if f:
+        return f[0]
+    name = f" {h.get('name') or ''}".upper()
+    return "fund" if h.get("asset_class") in ("etf", "mutual_fund", "collective_investment") or any(w in name for w in FUND_WORDS) else None
 
 
 def analyze(s: dict | None = None) -> dict:
@@ -283,9 +301,10 @@ def analyze(s: dict | None = None) -> dict:
                                f"If you still want the exposure, buy a similar fund, not the same one, for 31 days.", "", 40 + min(30, -h["gain"] / 100)))
         else:
             fam = _family(h)
-            reason = (f"broad, low-cost core: {FAMILIES[fam]['label']} at {FUNDS[sym][1]:.2f}% a year" if fam in ("sp500", "us_total", "global")
+            reason = ("a fund Ferminal has no holdings data for yet, so its overlap isn't counted" if fam == "fund"
+                      else f"broad, low-cost core: {FAMILIES[fam]['label']} at {FUNDS[sym][1]:.2f}% a year" if fam in ("sp500", "us_total", "global")
                       else f"adds {FAMILIES[fam]['label'].lower()} exposure the rest doesn't cover" if fam in ("intl_total", "intl_dev", "em", "small", "mid", "bonds", "reit")
-                      else f"{FAMILIES[fam]['label']} fund" if fam else f"{w[sym]:.1f}% of your money, under the 10% line")
+                      else f"{FAMILIES[fam]['label']} fund, {FUNDS[sym][1]:.2f}% a year" if fam else f"{w[sym]:.1f}% of your money, under the 10% line")
             verdict[sym] = ("keep", reason)
 
     # ---- gaps: exposure the mix is missing ----
