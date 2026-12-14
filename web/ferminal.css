@@ -446,3 +446,9 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.3; }
   .move .mv-w, .move .mv-x { grid-column: 1 / 3; }
   .mix-row { grid-template-columns: 1fr 48px; } .mix-row .track { grid-column: 1 / 3; } .mix-row .num.muted { display: none; }
 }
+/* rebalancing proposal */
+.rb-ask textarea.f { font-family: inherit; height: auto; min-height: 38px; resize: vertical; padding-top: 8px; }
+.rb h3 { font-weight: 400; font-style: italic; color: var(--smoke); font-size: var(--s-2); margin: 22px 0 6px; }
+.rb .rb-why { max-width: 70ch; margin-bottom: 12px; }
+.rb .split { gap: 32px; }
+.rb-list { margin: 8px 0 0 1.2em; }

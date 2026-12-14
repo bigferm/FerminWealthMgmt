@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
-from . import advisor, config, connect, connectors, db, forecast, portfolio, scheduler, updater
+from . import advisor, config, connect, connectors, db, forecast, portfolio, rebalance, scheduler, updater
 from .agents.researchers import AGENTS, status as agent_status
 from .market import news, quotes
 
@@ -203,6 +203,22 @@ def api_whatif(body: WhatIf):
         return forecast.whatif(body.question, body.real)
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+class Rebalance(BaseModel):
+    constraint: str
+    portfolio: dict | None = None  # omit to use the linked accounts
+    market: dict | None = None     # optional overrides for prices, betas, correlations
+
+
+@app.post("/api/rebalance")
+def api_rebalance(body: Rebalance):
+    try:
+        return rebalance.propose(body.constraint, body.portfolio, body.market)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 # ---------- app updates from the project's GitHub branch ----------

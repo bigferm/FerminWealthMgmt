@@ -445,6 +445,9 @@ views.moves = async (root) => {
     </div>` : ""}
     ${list.length ? section("The moves, in order", `<div class="moves">${list.map((x, i) => moveBlock(x, i, i === 0)).join("")}</div>
       <p class="disclaimer">Research, not advice. Ferminal reads your accounts and never trades; you make every move yourself.</p>`, { id: "mv-h", meta: `${list.length} moves` }) : ""}
+    ${m.ready ? section("Rebalance to a rule", `<form class="wi-ask rb-ask" id="rb-form" autocomplete="off"><textarea class="f" id="rb-input" name="q" maxlength="2000" rows="2" aria-label="Your constraint or objective"
+        placeholder="Keep every holding under 10%, get beta to 0.9 or lower, and realize no more than $500 of gains">${esc(state.rebal?.constraint || "")}</textarea><button class="btn primary" type="submit">Propose</button></form>
+      <div id="rb-out">${rebalOut(state.rebal)}</div>`, { id: "rb-h", meta: "Claude picks the trades, Ferminal checks every number" }) : ""}
     ${m.ready ? `
     ${section("Keep or let go", `<div class="table-wrap"><table class="rt verdicts"><thead><tr><th>Symbol</th><th>Verdict</th><th>Why</th><th class="n">Weight</th><th class="n hide-md">Fee</th></tr></thead><tbody>
       ${[...m.holdings].sort((a, b) => ["let_go", "trim", "harvest", "keep"].indexOf(a.verdict) - ["let_go", "trim", "harvest", "keep"].indexOf(b.verdict) || b.value - a.value).map(h => `<tr class="click" tabindex="0" data-sym="${esc(h.symbol)}" data-key="v:${esc(h.symbol)}">
@@ -464,7 +467,55 @@ views.moves = async (root) => {
       ${section("Sectors", `<div class="list">${ex.sectors.slice(0, 9).map((x, i) => `<div class="li"><span class="t"><span class="lbl">${esc(x.name)}</span><span class="bar2 ${i ? "" : "lead"}" style="width:${Math.min(100, x.pct * 2)}%"></span></span><span class="num">${nf(0).format(x.pct)}%</span></div>`).join("")}</div>`, { id: "se-h" })}
     </div>` : ""}
     ${onward("moves")}`;
+  $("#rb-form", root)?.addEventListener("submit", e => { e.preventDefault(); const q = $("#rb-input").value.trim(); if (q) askRebal(q); });
 };
+
+async function askRebal(constraint) {
+  state.rebal = { constraint, pending: true };
+  $("#rb-out").innerHTML = rebalOut(state.rebal);
+  try { state.rebal = { constraint, ...(await post("/api/rebalance", { constraint })) }; }
+  catch (e) { state.rebal = { constraint, error: e.message || String(e) }; }
+  const out = $("#rb-out"); if (!out) return;
+  out.innerHTML = rebalOut(state.rebal);
+  $("#rb-json", out)?.addEventListener("click", () => { const { portfolio_state, ...r } = state.rebal; const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], { type: "application/json" })); a.download = `rebalance-${r.as_of}.json`; a.click(); });
+}
+
+const fx = (v, d = 2) => v == null ? dash : nf(d).format(v);
+const RB_METRICS = { expected_return: ["Expected return", "%"], volatility: ["Volatility", "%"], sharpe_ratio: ["Sharpe ratio", ""], sortino_ratio: ["Sortino ratio", ""],
+  max_drawdown_estimate: ["Worst fall in a year (median)", "%"], tracking_error_vs_benchmark: ["Tracking error vs S&P 500", "%"], beta: ["Beta", ""], concentration_risk: ["Top 5 holdings", "%"] };
+const rbTrades = t => `<div class="table-wrap"><table class="rt"><thead><tr><th>Trade</th><th class="n">Shares</th><th class="n">Amount</th><th class="n">Weight</th><th class="hide-md">Order</th><th>Why</th></tr></thead><tbody>
+  ${t.map(x => `<tr><td class="sym">${x.action === "SELL" ? "Sell" : "Buy"} ${esc(x.ticker)}</td><td class="n num">${fx(x.share_count, x.share_count % 1 ? 4 : 0)}</td><td class="n num">${money(x.notional_usd, 0)}</td>
+  <td class="n num ${dir(x.percent_of_portfolio_delta)}">${spct(x.percent_of_portfolio_delta, 1)}</td><td class="meta hide-md">${esc(x.order_type)}</td><td class="why">${esc(x.rationale)}</td></tr>`).join("")}</tbody></table></div>`;
+
+function rebalOut(r) {
+  if (!r) return `<p class="foot">Say what you want in plain words: a cap on any holding or sector, a target beta or volatility, a tax limit, holdings to leave alone. You get trades, before and after risk, tax by lot and a check of every rule. Ferminal never places the orders.</p>`;
+  if (r.pending) return `<div class="wi-a"><span class="busy-dot" aria-hidden="true"></span> Working out the trades and checking them. This takes a minute or two.</div>`;
+  if (r.error) return `<div class="wi-a muted">Couldn't build a proposal: ${esc(r.error)}</div>`;
+  const relax = r.constraint_relaxation_proposal, tax = r.tax_impact_estimate, ex = r.execution_notes;
+  return `<div class="rb">
+    ${relax ? `<p class="finding">These rules can't all be met. ${esc(relax.why)}</p>
+      ${relax.options.length ? `<ul class="rb-list">${relax.options.map(o => `<li>${esc(o)}</li>`).join("")}</ul>` : ""}
+      ${r.closest_attempt?.length ? `<h3>Closest proposal, not recommended as is</h3>${rbTrades(r.closest_attempt)}` : ""}`
+    : `<p class="rb-why">${esc(r.one_paragraph_rationale)}</p>${r.proposed_trades.length ? rbTrades(r.proposed_trades) : '<div class="empty">No trades needed: the portfolio already meets every rule.</div>'}`}
+    <h3>Your rules</h3><div class="table-wrap"><table class="rt"><thead><tr><th>Rule</th><th>Measured as</th><th class="n">Before</th><th class="n">After</th><th class="n">Room left</th></tr></thead><tbody>
+      ${r.constraint_compliance_check.map(c => `<tr><td>${c.satisfied ? "Met" : "<span class='down'>Missed</span>"}: ${esc(c.constraint)}</td><td class="meta">${esc(c.metric)} ${esc(c.op)} ${fx(c.limit)}</td>
+        <td class="n num">${fx(c.pre)}</td><td class="n num">${fx(c.post)}</td><td class="n num ${c.buffer < 0 ? "down" : ""}">${fx(c.buffer)}</td></tr>`).join("")}</tbody></table></div>
+    <div class="split">
+      <div><h3>Risk, before and after</h3><table class="rt"><thead><tr><th></th><th class="n">Before</th><th class="n">After</th></tr></thead><tbody>
+        ${Object.entries(RB_METRICS).map(([k, [label, u]]) => `<tr><td>${label}</td><td class="n num">${fx(r.pre_post_metrics[k].pre)}${u}</td><td class="n num">${fx(r.pre_post_metrics[k].post)}${u}</td></tr>`).join("")}</tbody></table></div>
+      <div><h3>Factor tilts <span class="meta">0 is the S&amp;P 500</span></h3><table class="rt"><thead><tr><th></th><th class="n">Before</th><th class="n">After</th></tr></thead><tbody>
+        ${Object.entries(r.factor_exposures).map(([k, v]) => `<tr><td>${esc(k.replace("_", "-"))}</td><td class="n num">${fx(v.pre)}</td><td class="n num">${fx(v.post)}</td></tr>`).join("")}</tbody></table></div>
+    </div>
+    <h3>Sectors against the S&amp;P 500</h3><table class="rt"><thead><tr><th></th><th class="n">Before</th><th class="n">After</th><th class="n">S&amp;P 500</th><th class="n">After vs S&amp;P</th></tr></thead><tbody>
+      ${r.sector_exposures_pre_post.filter(x => x.pre || x.post).map(x => `<tr><td>${esc(x.sector)}</td><td class="n num">${fx(x.pre, 1)}%</td><td class="n num">${fx(x.post, 1)}%</td><td class="n num muted">${fx(x.benchmark, 1)}%</td><td class="n num">${spct(x.post_vs_benchmark, 1)}</td></tr>`).join("")}</tbody></table>
+    ${tax.lots.length ? `<h3>Tax, by lot <span class="meta">${smoney(tax.total_taxable_gain, 0)} taxable</span></h3><table class="rt"><thead><tr><th>Lot</th><th class="n">Shares</th><th class="n">Cost a share</th><th class="n">Gain</th><th>Term</th></tr></thead><tbody>
+      ${tax.lots.map(l => `<tr><td>${esc(l.ticker)} <span class="sub">${esc(l.lot_id || "")}${l.taxable ? "" : ", no tax"}</span></td><td class="n num">${fx(l.shares, 4)}</td><td class="n num">${money(l.cost_per_share)}</td><td class="n num ${dir(l.realized_gain)}">${smoney(l.realized_gain, 0)}</td><td>${l.term}</td></tr>`).join("")}</tbody></table>` : ""}
+    ${[...tax.wash_sale_risks, ...tax.notes, ...ex.liquidity_flags, ...r.errors].map(t => `<p class="foot">${esc(t)}</p>`).join("")}
+    <p class="foot">Order: ${esc(ex.order.join(", ") || "none")}. ${esc(ex.sequencing)}</p>
+    <p class="foot">${esc(r.assumptions.join(" "))}</p>
+    <button type="button" class="btn text" id="rb-json">Save the full proposal as JSON</button>
+  </div>`;
+}
 
 // III. Holdings: net worth over time, what is held, and in which account
 views.holdings = async (root) => {
