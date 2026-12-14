@@ -45,6 +45,6 @@ def test_version_endpoint_and_stamped_assets():
     v = c.get("/api/version").json()
     assert v["running"] and v["stale"] is False
     r = c.get("/")
-    assert "app.js?v=" in r.text and "styles.css?v=" in r.text and r.headers["cache-control"] == "no-store"
+    assert "app.js?v=" in r.text and "ferminal.css?v=" in r.text and r.headers["cache-control"] == "no-store"
     assert c.get("/static/app.js").headers["cache-control"] == "no-cache"
     assert c.post("/api/shutdown").status_code == 403  # needs the X-Hub header like every write

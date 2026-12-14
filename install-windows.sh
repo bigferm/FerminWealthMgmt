@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Install Fermin Terminal as a Windows desktop app. Run once from Git Bash:
+# Install Ferminal as a Windows desktop app. Run once from Git Bash:
 #   ./install-windows.sh
-# Creates the Python environment, installs everything, and adds "Fermin Terminal" to your
+# Creates the Python environment, installs everything, and adds "Ferminal" to your
 # Desktop and Start menu. The app runs from this folder, so its Update button keeps it current.
 set -e
 cd "$(dirname "$0")"
@@ -18,7 +18,7 @@ echo "Installing packages (first time takes a few minutes)..."
 if command -v powershell.exe >/dev/null 2>&1; then
   powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$PWD/windows/make-shortcuts.ps1")" -Root "$(cygpath -w "$PWD")" "$@"
   echo
-  echo "Done. Open Fermin Terminal from your Desktop or Start menu."
+  echo "Done. Open Ferminal from your Desktop or Start menu."
 else
   echo "Not on Windows: start the app with  $VPY -m hub.desktop"
 fi

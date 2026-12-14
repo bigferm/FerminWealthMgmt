@@ -60,6 +60,23 @@ def purge_sample_data(sample_titles: list[str]) -> None:
         c.execute("INSERT INTO meta (key, value) VALUES ('sample_purged', '1')")
 
 
+def get_meta(key: str) -> str | None:
+    with connect() as c:
+        row = c.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_meta(key: str, value: str) -> None:
+    with _lock, connect() as c:
+        c.execute("INSERT INTO meta (key, value) VALUES (?, ?) "
+                  "ON CONFLICT(key) DO UPDATE SET value = excluded.value", (key, value))
+
+
+def delete_meta(key: str) -> None:
+    with _lock, connect() as c:
+        c.execute("DELETE FROM meta WHERE key = ?", (key,))
+
+
 def save_snapshot(net_worth: float, payload: dict) -> None:
     with _lock, connect() as c:
         c.execute(

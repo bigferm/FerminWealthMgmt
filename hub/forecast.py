@@ -7,8 +7,8 @@ Method, kept deliberately simple and explainable:
 - The portfolio's return is the value-weighted average; its volatility assumes holdings move together
   with a correlation of 0.6 (diversification lowers it, but not to zero).
 - Paths are simulated year by year (lognormal returns, a fixed seed so numbers don't jump around) with
-  any monthly contribution added along the way. We report the 10th, 50th and 90th percentile outcomes:
-  "rough years", "likely" and "great years".
+  any monthly contribution added along the way. We report the 10th, 50th (median) and 90th percentile
+  outcomes.
 """
 from __future__ import annotations
 
@@ -380,9 +380,9 @@ def _narrate(amount: float, p: dict, years: int, results: list[dict], real: bool
         else:
             head = f"{_m(amount)} in {sym} today{add}, held" if amount else f"{_m(p['monthly'])} a month into {sym}, held"
         far = r["horizons"][-1] if r["horizons"] and r["horizons"][-1]["year"] == years else r["path"][-1]
-        lines.append(f"{head} for {years} {'year' if years == 1 else 'years'}: likely about {_m(far['mid'])}"
-                     f"{' in today’s dollars' if real else ''}, with a range of {_m(far['low'])} in rough years to "
-                     f"{_m(far['high'])} in great ones. That assumes an average {st['expected_return'] * 100:.1f}% a year "
+        lines.append(f"{head} for {years} {'year' if years == 1 else 'years'}: a median of about {_m(far['mid'])}"
+                     f"{' in today’s dollars' if real else ''}, with {_m(far['low'])} at the 10th percentile and "
+                     f"{_m(far['high'])} at the 90th. That assumes an average {st['expected_return'] * 100:.1f}% a year "
                      f"with {st['volatility'] * 100:.0f}% yearly swings, and big swings pull the typical result below the average.")
         if st["kind"] == "equity" and st["hist_return"] is not None and st["hist_return"] > 0.2:
             lines.append(f"{sym} returned {st['hist_return'] * 100:.0f}% a year lately. The forecast doesn't assume "
@@ -392,5 +392,5 @@ def _narrate(amount: float, p: dict, years: int, results: list[dict], real: bool
     if len(results) > 1:
         best = max(results, key=lambda r: r["path"][-1]["mid"])
         if best["path"][-1]["mid"] > 1.01 * min(r["path"][-1]["mid"] for r in results):
-            lines.append(f"Of these, {best['symbol']} comes out ahead in the likely case.")
+            lines.append(f"Of these, {best['symbol']} comes out ahead at the median.")
     return " ".join(lines)
