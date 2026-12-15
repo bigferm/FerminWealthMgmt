@@ -10,6 +10,15 @@
 // Accounts (linking brokers and banks) sits outside the journey, in the top bar.
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+
+// Temporary bridge while the body scene is retired: the old World calls become no-ops, and Cosmos
+// starts behind everything. The calls and this object are removed when the chapters move into the glass shell.
+const World = {
+  STREAMS: [["moves", "Money moves"], ["portfolio", "Portfolio"], ["markets", "Markets"], ["research", "Research"], ["news", "Newswire"], ["hustle", "Side income"], ["cash", "Cash flow"]].map(([key, label]) => ({ key, label })),
+  init() { Cosmos.init($("#cosmos")); },
+  setData() {}, pulseFrom() {}, travel() {}, highlight() {}, setInset() {},
+  setFocus(on) { document.body.classList.toggle("nexus", on); },
+};
 const api = async (path, opts = {}) => {
   // reads give up after 20s so a slow data source shows an error with Retry instead of a blank screen
   const ctl = !opts.method ? new AbortController() : null, timer = ctl && setTimeout(() => ctl.abort(), 20000);

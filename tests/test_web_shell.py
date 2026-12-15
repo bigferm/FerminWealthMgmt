@@ -29,3 +29,19 @@ def test_cosmos_script_is_served_and_declares_its_api(client):
     assert "prefers-reduced-motion" in body
     assert "webglcontextlost" in body and "webglcontextrestored" in body
     assert "visibilitychange" in body
+
+
+def test_index_uses_the_cosmos_canvas_and_not_the_body_scene(client):
+    html = client.get("/").text
+    assert 'id="cosmos"' in html
+    assert "world-bg" not in html and "world-fx" not in html
+    assert "/static/world.js" not in html
+    assert "/static/cosmos.js" in html
+
+
+def test_styles_are_sans_and_define_glass(client):
+    css = client.get("/static/ferminal.css").text
+    assert "Times New Roman" not in css
+    for token in ("--glass:", "--glass-edge:", "--glass-blur:", "--sans:", ".panel"):
+        assert token in css
+    assert 'data-cosmos="off"' in css
