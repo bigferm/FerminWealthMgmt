@@ -60,3 +60,18 @@ def test_now_workspace_panels_are_declared(client):
         assert panel in js
     assert "Advice.rank" in js and "Cosmos.setMood" in js and "Cosmos.pulse" in js
     assert "World.setData(data)" not in js
+
+
+def test_no_references_to_the_old_world_remain(client):
+    app = client.get("/static/app.js").text
+    assert "World." not in app and "const World" not in app
+    assert "world-bg" not in app and "world-fx" not in app and "drawInflow" not in app
+    assert client.get("/static/world.js").status_code == 404
+    css = client.get("/static/ferminal.css").text
+    assert "body.nexus" not in css and ".arrivals" not in css
+
+
+def test_chapter_sections_are_glass_panels(client):
+    css = client.get("/static/ferminal.css").text
+    sec = [l for l in css.splitlines() if l.startswith(".sec {")]
+    assert sec and "var(--glass)" in sec[0]

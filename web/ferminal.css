@@ -64,8 +64,6 @@ html[data-cosmos="off"] { --glass: #10102a; --glass-blur: 0px; }
 /* ---------- frame ---------- */
 .app { position: fixed; inset: 0; display: grid; grid-template-rows: var(--top) minmax(0, 1fr) var(--reel); pointer-events: none; }
 .app > * { pointer-events: auto; }
-body.nexus .app > main { pointer-events: none; }
-body.nexus .app > main > * { pointer-events: auto; }
 
 .top { display: flex; align-items: center; gap: 28px; padding: 0 var(--edge); background: linear-gradient(var(--black), rgba(7, 7, 13, 0)); }
 .mark { font-size: var(--s-3); letter-spacing: 0.01em; text-decoration: none; white-space: nowrap; }
@@ -81,8 +79,6 @@ body.nexus .app > main > * { pointer-events: auto; }
 
 .canvas { position: relative; overflow-y: auto; overflow-x: hidden; padding: 28px var(--edge) 72px; scroll-behavior: smooth; }
 .canvas > * { max-width: var(--measure); }
-/* a veil behind the words until each chapter sits in panels */
-.canvas:not(.nexus-view)::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: rgba(5, 6, 16, 0.58); }
 main.stage { position: fixed; left: -99999px; top: 0; visibility: hidden; overflow: hidden; }
 #view.leaving { opacity: 0; transition: opacity 180ms var(--ease); }
 #view.entering { animation: enter 700ms var(--ease) both; }
@@ -122,7 +118,9 @@ main.stage { position: fixed; left: -99999px; top: 0; visibility: hidden; overfl
 .vh-actions { grid-column: 2; grid-row: 1; align-self: end; display: flex; gap: 12px; }
 
 /* ---------- sections: space and a hairline, no boxes ---------- */
-.sec { padding: 22px 0 8px; margin-top: 48px; background: url(img/rule.svg) no-repeat left top / 100% 6px; }
+.sec { margin-top: 20px; padding: 6px 22px 14px; background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 14px; -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2); backdrop-filter: blur(var(--glass-blur)) saturate(1.2); box-shadow: 0 8px 40px rgba(2, 2, 14, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05); }
+.sec > .sec-h { padding-top: 14px; }
+.vh { text-shadow: 0 0 28px rgba(5, 6, 16, 0.9); }
 .sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .sec-h h2 { font-weight: 400; font-size: var(--s-4); letter-spacing: -0.01em; }
 .meta { color: var(--smoke); font-size: var(--s-1); }
@@ -408,11 +406,7 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.3; }
   .news-row { grid-template-columns: 38px minmax(0, 1fr); }
   .news-row .src { grid-column: 2; }
 
-  .arrivals .li:nth-child(n+3) { display: none; }
-  #view.nexus-view { grid-template-columns: minmax(0, 1fr); }
-  .title-card { grid-column: 1; }
-  .arrivals, #view.nexus-view .onward { grid-column: 1; }
-  .tc-figure, .tc-name { font-size: 64px; }
+  .tc-figure, .tc-name { font-size: 52px; }
   .tc-line { font-size: var(--s-3); }
   .tile { width: calc(25% - 3px); }
   .fc-controls .tabs { margin-left: 0; }

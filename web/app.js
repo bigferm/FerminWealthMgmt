@@ -1,6 +1,6 @@
 // Ferminal front end. Plain JS, no build step.
 // The app is one journey in seven chapters, and every one of them ends in a money move:
-//   I   Now        Where does my money stand, and what is the next move?   (the body and its heart)
+//   I   Now        Where does my money stand, and what is the next move?   (a workspace of glass panels over the cosmos)
 //   II  Moves      What to keep, trim, let go of and add: overlap, exposure, fees, cash
 //   III Holdings   What do I hold, where, and what is the verdict on each?
 //   IV  Cash       Did more come in than went out, and is the cushion big enough?
@@ -10,15 +10,6 @@
 // Accounts (linking brokers and banks) sits outside the journey, in the top bar.
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-
-// Temporary bridge while the body scene is retired: the old World calls become no-ops, and Cosmos
-// starts behind everything. The calls and this object are removed when the chapters move into the glass shell.
-const World = {
-  STREAMS: [["moves", "Money moves"], ["portfolio", "Portfolio"], ["markets", "Markets"], ["research", "Research"], ["news", "Newswire"], ["hustle", "Side income"], ["cash", "Cash flow"]].map(([key, label]) => ({ key, label })),
-  init() { Cosmos.init($("#cosmos")); },
-  setData() {}, pulseFrom() {}, travel() {}, highlight() {}, setInset() {},
-  setFocus(on) { document.body.classList.toggle("nexus", on); },
-};
 const api = async (path, opts = {}) => {
   // reads give up after 20s so a slow data source shows an error with Retry instead of a blank screen
   const ctl = !opts.method ? new AbortController() : null, timer = ctl && setTimeout(() => ctl.abort(), 20000);
@@ -64,8 +55,6 @@ const CHAPTERS = [
 const CHAPTER_OF = { screener: "markets", wire: "markets", filings: "markets", accounts: null };
 // old addresses still land somewhere sensible
 const ALIAS = { overview: "holdings", portfolio: "holdings", cashflow: "cash", forecast: "future", news: "wire", settings: "accounts" };
-// each screen is a camera shot in the world (see SHOTS in world.js)
-const SHOT = { nexus: "nexus", moves: "moves", holdings: "portfolio", cash: "cashflow", future: "forecast", markets: "markets", screener: "screener", wire: "news", filings: "screener", research: "research", accounts: "settings" };
 const TITLES = { nexus: "Now", moves: "Moves", holdings: "Holdings", cash: "Cash", future: "Future", markets: "Markets", screener: "Markets", wire: "Markets", filings: "Markets", research: "Research", accounts: "Accounts" };
 const chapterOf = v => CHAPTERS.find(c => c.key === (v in CHAPTER_OF ? CHAPTER_OF[v] : v)) || null;
 const AGENTS = { investing: "Investing", hustle: "Side income", brief: "Market brief" };
@@ -155,9 +144,7 @@ function go(view) {
   placeBead();
   if (location.hash.slice(1) !== view) history.replaceState(null, "", "#" + view);
   document.title = toCh ? `${toCh.n}. ${toCh.name} · Ferminal` : `${TITLES[view]} · Ferminal`;
-  World.setFocus(view === "nexus");
-  World.travel(SHOT[view]);
-  World.highlight(null);
+  if (changed) Cosmos.pulse(0.45);   // the sky answers a change of chapter
   // moving to another chapter is a cut with a title card; tabs inside a chapter just change
   const cut = state.booting ? { n: "", name: "Ferminal", line: new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) }
     : changed && (fromCh?.key !== toCh?.key) ? (toCh || { n: "", name: TITLES[view] }) : null;
@@ -1240,7 +1227,7 @@ async function showVersion() {
 
 // ---------- the living world ----------
 const seen = new Set();
-let inflow = [], lastCheck = null, ribbonsAt = 0;
+let lastCheck = null;
 
 async function feedWorld(firstLoad) {
   // each source is optional: a slow feed shouldn't keep the rest from showing
@@ -1264,26 +1251,6 @@ function pickItem(it) {
   if (it.action.quote) openQuote(it.action.quote);
   else if (it.action.link) window.open(it.action.link, "_blank", "noopener");
   else if (it.action.view) { if (it.action.agent) state.researchFilter = it.action.agent; go(it.action.view); }
-}
-
-function arrive(p) {
-  if (!p.item) return;
-  const stream = p.stream || p.item.stream;
-  inflow.unshift({ ...p.item, stream, at: new Date() });
-  inflow = inflow.slice(0, 5);
-  drawInflow(true);
-}
-
-function drawInflow(fresh, root = document) {
-  const box = $("#inflow", root);
-  if (!box) return;
-  const label = k => World.STREAMS.find(s => s.key === k)?.label || "";
-  $("#inflow-meta", root).textContent = inflow.length ? `${inflow.length} new` : "";
-  const prev = fresh ? new Map($$(".li", box).map(el => [el.dataset.key, el.getBoundingClientRect().top])) : null;
-  box.innerHTML = inflow.length ? inflow.map((it, i) => `<button type="button" class="li act" data-i="${i}" data-key="${esc(it.id)}"><span class="num muted">${hhmm(it.at)}</span><span class="t">${esc(it.title)}</span><span class="k">${esc(label(it.stream))}</span></button>`).join("")
-    : `<div class="empty">Nothing new${lastCheck ? ` since ${hhmm(lastCheck)}` : ""}. Ferminal checks every 90 seconds.</div>`;
-  box.querySelectorAll("[data-i]").forEach(el => el.addEventListener("click", () => pickItem(inflow[+el.dataset.i])));
-  if (prev && !reducedMotion) flipFrom(prev, box);
 }
 
 // ---------- rendering: build offscreen, swap in, keep identity, focus and scroll ----------
@@ -1388,7 +1355,7 @@ const placeholder = () => { $("#cmd-input").placeholder = narrow.matches ? "Tick
 narrow.addEventListener("change", placeholder); placeholder();
 
 (function boot() {
-  World.init($("#world-bg"), $("#world-fx"), { onPick: pickItem, onArrive: arrive, inset: 0 });
+  Cosmos.init($("#cosmos"));
   tickClock(); setInterval(tickClock, 15_000);
   const h = location.hash.slice(1); state.view = views[ALIAS[h] || h] ? (ALIAS[h] || h) : "nexus";
   // the opening: the name holds on a title card while the camera descends and the first data loads
