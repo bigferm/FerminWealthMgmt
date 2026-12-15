@@ -193,5 +193,5 @@ void main() {
     delete document.documentElement.dataset.cosmos;
   }
 
-  return { init, setMood, pulse, setQuality, destroy, _stat: stat };
+  return { init, setMood, pulse, setQuality, destroy };
 })();

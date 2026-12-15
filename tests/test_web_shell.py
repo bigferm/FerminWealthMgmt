@@ -75,3 +75,10 @@ def test_chapter_sections_are_glass_panels(client):
     css = client.get("/static/ferminal.css").text
     sec = [l for l in css.splitlines() if l.startswith(".sec {")]
     assert sec and "var(--glass)" in sec[0]
+
+
+def test_cosmos_ships_without_its_test_hook_and_falls_back_to_an_opaque_surface(client):
+    assert "_stat" not in client.get("/static/cosmos.js").text
+    css = client.get("/static/ferminal.css").text
+    off = css.split('data-cosmos="off"] {', 1)[1].split("}", 1)[0]
+    assert "--glass: #" in off   # opaque: no alpha channel, so nothing depends on the sky for contrast
