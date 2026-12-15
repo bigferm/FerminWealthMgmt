@@ -64,7 +64,7 @@ def test_agents_file_demo_notes_without_key(monkeypatch):
     with client() as c:
         res = c.get("/api/research").json()
         assert {n["agent"] for n in res["notes"]} == set(AGENTS)
-        assert all(a["status"] == "ok" for a in res["agents"])
+        assert all(a["status"] == "ok" for a in res["agents"] if not a.get("external"))
         nid = res["notes"][0]["id"]
         c.post(f"/api/research/notes/{nid}/pin?pinned=true", headers={"X-Hub": "1"})
         assert c.get("/api/research").json()["notes"][0]["pinned"]
@@ -93,3 +93,19 @@ def test_dashboard_served():
         r = c.get("/")
         assert r.status_code == 200 and "Ferminal" in r.text
         assert c.get("/static/app.js").status_code == 200
+
+
+def test_desk_notes_and_alerts():
+    h = {"X-Hub": "1"}
+    with TestClient(app) as c:
+        assert c.post("/api/research/notes", json={"title": "x", "body": "y"}).status_code == 403  # needs X-Hub
+        assert c.post("/api/research/notes", json={"title": " ", "body": "y"}, headers=h).status_code == 422
+        before = c.get("/api/alerts").json()["unread"]
+        nid = c.post("/api/research/notes", json={"title": "NVDA earnings Thursday", "body": "You hold 20% NVDA.", "tags": ["earnings"], "alert": True}, headers=h).json()["id"]
+        c.post("/api/research/notes", json={"title": "Plain note", "body": "no alert"}, headers=h)
+        a = c.get("/api/alerts").json()
+        assert a["unread"] == before + 1 and a["alerts"][0]["id"] == nid and "alert" in a["alerts"][0]["tags"]
+        c.post("/api/alerts/seen", headers=h)
+        assert c.get("/api/alerts").json()["unread"] == 0
+        assert any(x["key"] == "desk" and x["external"] for x in c.get("/api/research").json()["agents"])
+        assert c.post("/api/research/desk/run", headers=h).status_code == 404  # not a scheduled agent

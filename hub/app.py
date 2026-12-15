@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
 from . import advisor, config, connect, connectors, db, filings, forecast, portfolio, rebalance, scheduler, updater
-from .agents.researchers import AGENTS, status as agent_status
+from .agents.researchers import AGENTS, DESK_CARD, DESK_KEY, status as agent_status
 from .market import news, quotes
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -175,7 +175,38 @@ def api_news(limit: int = 60):
 
 @app.get("/api/research")
 def api_research(agent: str | None = None, limit: int = 50):
-    return {"agents": agent_status(), "notes": db.notes(agent, min(limit, 200))}
+    return {"agents": [*agent_status(), DESK_CARD], "notes": db.notes(agent, min(limit, 200))}
+
+
+class DeskNote(BaseModel):
+    title: str
+    body: str
+    tags: list[str] = []
+    alert: bool = False
+
+
+@app.post("/api/research/notes")
+def api_post_note(note: DeskNote):
+    """Where Claude Code (with the read-only Robinhood MCP) leaves research and alerts. Same-origin
+    rules as every write: local host only, X-Hub header required."""
+    title, body = note.title.strip(), note.body.strip()
+    if not title or not body or len(title) > 200 or len(body) > 6000:
+        raise HTTPException(422, "title 1-200 characters, body 1-6000")
+    tags = [t.strip()[:30] for t in note.tags if t.strip()][:8]
+    if note.alert and "alert" not in tags:
+        tags.append("alert")
+    return {"id": db.add_note(DESK_KEY, title, body, tags)}
+
+
+@app.get("/api/alerts")
+def api_alerts():
+    return db.alerts()
+
+
+@app.post("/api/alerts/seen")
+def api_alerts_seen():
+    db.mark_alerts_seen()
+    return {"ok": True}
 
 
 @app.post("/api/research/{agent}/run")

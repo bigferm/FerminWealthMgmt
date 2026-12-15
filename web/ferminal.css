@@ -94,6 +94,7 @@ main.stage { position: fixed; left: -99999px; top: 0; visibility: hidden; overfl
 /* ---------- the reel ---------- */
 .reel { position: relative; display: flex; align-items: center; gap: clamp(14px, 3.2vw, 44px); padding: 0 var(--edge); background: url(img/rule.svg) no-repeat left top / 100% 6px, rgba(7, 7, 13, 0.82); overflow-x: auto; scrollbar-width: none; }
 .reel a { position: relative; display: inline-flex; align-items: baseline; gap: 8px; height: 100%; align-items: center; text-decoration: none; color: var(--smoke); white-space: nowrap; transition: color 160ms; }
+.reel .alert-n { font-style: italic; font-size: var(--s-1); color: var(--warn); }
 .reel a:hover { color: var(--white); }
 .reel a[aria-current] { color: var(--white); }
 /* the current chapter is underlined with one stroke of the brush, as if marked by hand */

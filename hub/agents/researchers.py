@@ -151,6 +151,9 @@ AGENTS: dict[str, Agent] = {a.key: a for a in (InvestingAgent(), HustleAgent(), 
 SAMPLE_TITLES = [t for a in AGENTS.values() for t, _ in a.demo_notes()]
 
 
+DESK_KEY = "desk"  # notes posted from outside (Claude Code with the Robinhood MCP); not a scheduled agent
+
+
 def status() -> list[dict]:
     runs = db.runs()
     # without Claude credentials (and outside demo) nothing can run, so say that up front
@@ -160,3 +163,8 @@ def status() -> list[dict]:
              "last_run": runs.get(a.key, {}).get("last_run"),
              "status": "needs setup" if unready else runs.get(a.key, {}).get("status", "never run"),
              "message": runs.get(a.key, {}).get("message", "")} for a in AGENTS.values()]
+
+
+DESK_CARD = {"key": DESK_KEY, "label": "Robinhood desk", "external": True, "interval_min": None,
+             "description": "Research and alerts posted by Claude Code from your Robinhood data, read-only. It runs when you open a Claude Code session, not on a schedule.",
+             "last_run": None, "status": "external", "message": ""}

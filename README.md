@@ -74,6 +74,10 @@ To turn the agents on, run `ant auth login` once (or set `ANTHROPIC_API_KEY` in 
 
 For research around the clock, leave the app open, or install with `-Autostart` so it starts at sign-in.
 
+### The Robinhood desk (Claude Code bridge)
+
+Claude Code, with its read-only Robinhood connection, can leave notes in Research. It reads `GET /api/moves` as knowledge, researches with Robinhood quotes, fundamentals, analyst ratings and earnings dates, then posts to `POST /api/research/notes` (JSON `title`, `body`, optional `tags`, and `alert: true` for something that needs a look). The note shows under **Robinhood desk** in Research, and alerts put an unread count beside Research in the reel until you open it. Same local-only rules as every write (127.0.0.1, `X-Hub: 1` header). Nothing here places trades.
+
 ## Market data
 
 Quotes, history and the screener come from Yahoo Finance via `yfinance` (free, delayed). If it can't be reached, Ferminal falls back to sample prices and labels them as sample. Edit `WATCHLIST` in `.env`.

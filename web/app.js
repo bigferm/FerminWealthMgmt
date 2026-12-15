@@ -943,6 +943,7 @@ views.filings = async (root) => {
 
 // VI. Research
 const agentPill = a => {
+  if (a.external) return '<span class="pill">Posted from Claude Code</span>';
   if (a.status === "needs setup") return '<span class="pill warn">Needs sign-in</span>';
   if (a.status === "running") return '<span class="pill warn">Running, about 2 minutes</span>';
   if (a.status === "error") return `<span class="pill neg">Failed${a.last_run ? " at " + hhmm(new Date(a.last_run)) : ""}</span>`;
@@ -952,6 +953,7 @@ const agentPill = a => {
 views.research = async (root) => {
   const res = await api("/api/research?limit=100");
   const setup = res.agents.some(a => a.status === "needs setup");
+  api("/api/alerts/seen", { method: "POST" }).then(() => alertBadge(0)).catch(() => {});
   const f = ["", "pinned", ...res.agents.map(a => a.key)].includes(state.researchFilter) ? state.researchFilter : "";
   const notes = res.notes.filter(n => !f || (f === "pinned" ? n.pinned : n.agent === f)).sort((a, b) => (b.pinned - a.pinned) || Date.parse(b.created_at) - Date.parse(a.created_at));
   const label = k => AGENTS[k] || res.agents.find(a => a.key === k)?.label || k;
@@ -961,8 +963,8 @@ views.research = async (root) => {
       <p class="muted">Or put <span class="code-in">ANTHROPIC_API_KEY</span> in Ferminal's .env file.</p>`, { id: "setup-h" }) : ""}
     <div class="agents" aria-label="Agents">${res.agents.map(a => `<div class="agent" data-agent="${esc(a.key)}">
       <h3>${esc(label(a.key))}</h3><p>${esc(a.description)}</p>
-      <div class="line">${agentPill(a)}<span class="muted">${every(a.interval_min)}</span></div>${!setup && a.message ? `<div class="line muted">${esc(a.message)}</div>` : ""}
-      <button type="button" class="btn" data-run="${esc(a.key)}" data-fk="run:${esc(a.key)}" ${setup ? 'disabled title="Sign in to Claude first"' : ""}>Run now</button></div>`).join("")}</div>
+      <div class="line">${agentPill(a)}${a.external ? "" : `<span class="muted">${every(a.interval_min)}</span>`}</div>${!setup && a.message ? `<div class="line muted">${esc(a.message)}</div>` : ""}
+      ${a.external ? "" : `<button type="button" class="btn" data-run="${esc(a.key)}" data-fk="run:${esc(a.key)}" ${setup ? 'disabled title="Sign in to Claude first"' : ""}>Run now</button>`}</div>`).join("")}</div>
     ${tabs("res-tabs", [{ key: "", label: "All", count: res.notes.length }, ...res.agents.map(a => ({ key: a.key, label: label(a.key), count: res.notes.filter(n => n.agent === a.key).length })), { key: "pinned", label: "Pinned", count: res.notes.filter(n => n.pinned).length }], f, "Filter notes")}
     <section class="sec notes" aria-label="Notes">${notes.length ? notes.map(n => `<article class="note" data-key="note:${n.id}">
         <h3><span class="t">${esc(n.title)}</span>
@@ -1312,6 +1314,15 @@ function showCut(card) {
   return new Promise(r => setTimeout(r, CUT_MS));
 }
 
+// unread alerts from the Robinhood desk: a small count beside Research in the reel
+function alertBadge(n) {
+  const a = $('.reel a[data-view="research"]'); if (!a) return;
+  let b = $(".alert-n", a);
+  if (!n) { b?.remove(); return; }
+  if (!b) { b = document.createElement("span"); b.className = "alert-n"; a.append(b); }
+  b.textContent = n; b.setAttribute("aria-label", `${n} unread alerts`);
+}
+
 async function render(transition, cut) {
   const real = LIVE, seq = ++renderSeq, view = state.view;
   const wasEmpty = !real.childElementCount, quiet = !transition && !wasEmpty;
@@ -1339,6 +1350,7 @@ async function render(transition, cut) {
   if (failedErr) real.innerHTML = `${vhead(view)}${blockError(TITLES[view].toLowerCase(), failedErr)}`;
   else real.replaceChildren(...stage.childNodes);
   wire(real);
+  if (view !== "research") api("/api/alerts").then(r => alertBadge(r.unread)).catch(() => {});
   if (quiet) {
     real.scrollTop = before.scroll;
     if (!reducedMotion) {

@@ -121,6 +121,26 @@ def notes(agent: str | None = None, limit: int = 50) -> list[dict]:
     return out
 
 
+def alerts(limit: int = 30) -> dict:
+    """Notes tagged "alert", newest first, plus how many arrived since the Research chapter was last opened."""
+    seen = int(get_meta("alerts_seen") or 0)
+    with connect() as c:
+        rows = c.execute("SELECT * FROM research_notes WHERE tags LIKE '%\"alert\"%' ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+    items = []
+    for r in rows:
+        d = dict(r)
+        d["tags"] = json.loads(d["tags"])
+        d["pinned"] = bool(d["pinned"])
+        items.append(d)
+    return {"unread": sum(1 for i in items if i["id"] > seen), "alerts": items}
+
+
+def mark_alerts_seen() -> None:
+    with connect() as c:
+        top = c.execute("SELECT COALESCE(MAX(id), 0) FROM research_notes").fetchone()[0]
+    set_meta("alerts_seen", str(top))
+
+
 def set_pinned(note_id: int, pinned: bool) -> None:
     with _lock, connect() as c:
         c.execute("UPDATE research_notes SET pinned = ? WHERE id = ?", (int(pinned), note_id))
