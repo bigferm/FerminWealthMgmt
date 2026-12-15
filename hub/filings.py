@@ -274,7 +274,8 @@ def _fmt(v, unit):
     return f"{v:.1f}%" if unit == "%" else f"{v:.1f}x" if unit == "x" else f"{v:g}"
 
 
-def scorecard(rows: list[dict], rat: list[dict], val: dict, f: dict | None) -> list[dict]:
+def scorecard(rows: list[dict], rat: list[dict], val: dict, f: dict | None, bank: bool = False) -> list[dict]:
+    """Banks and insurers: cash flow swings with loans and deposits, so they are judged on book value and earnings instead."""
     cur, n = rat[0], len(rows) - 1
     first, last = rows[-1], rows[0]
     rev_cagr = _cagr(last["revenue"], first["revenue"], n)
@@ -308,10 +309,20 @@ def scorecard(rows: list[dict], rat: list[dict], val: dict, f: dict | None) -> l
         ("Share count", f"{_fmt(dil, '%')} a year", _grade(dil, 0, 2, higher=False),
          "Buying back stock, so each share owns more." if dil is not None and dil < 0 else "Issuing shares, which dilutes owners." if (dil or 0) > 2 else "Share count is about flat."),
     ]
-    if f:
+    if bank:
+        bvps = [_div(r["equity"], r["shares"]) for r in (last, first)]
+        bv = _cagr(bvps[0], bvps[1], n)
+        checks = [c for c in checks if c[0] != "Free cash flow"]
+        checks.append(("Book value growth", f"{_fmt(bv, '%')} a share a year", _grade(bv, 7, 3),
+                       f"Book value per share grew {_fmt(bv, '%')} a year over {span}, how a lender compounds."))
+    if f and not bank:
         checks.append(("Piotroski F-score", f"{f['score']} of {f['out_of']}", _grade(f["score"] / max(f["out_of"], 1) * 9, 7, 4),
                        "Fundamentals improved on most of the nine tests last year." if f["score"] / max(f["out_of"], 1) * 9 >= 7 else "Fundamentals were mixed last year." if f["score"] / max(f["out_of"], 1) * 9 >= 4 else "Fundamentals weakened last year."))
-    if val.get("fcf_yield") is not None:
+    if bank and val.get("earnings_yield") is not None:
+        y = val["earnings_yield"]
+        checks.append(("Price", f"earnings yield {_fmt(y, '%')}, {_fmt(val.get('pb'), 'x')} book", _grade(y, 8, 5),
+                       "Cheap for what it earns." if y >= 8 else "Fairly priced for what it earns." if y >= 5 else "You pay a lot for each dollar it earns."))
+    elif val.get("fcf_yield") is not None:
         y = val["fcf_yield"]
         checks.append(("Price", f"free cash flow yield {_fmt(y, '%')}", _grade(y, 5, 3),
                        "Cheap for the cash it makes." if y >= 5 else "Fairly priced for the cash it makes." if y >= 3 else "You pay a lot for each dollar of cash it makes."))
@@ -356,8 +367,9 @@ def analyze(ticker: str) -> dict:
         raise FilingError(f"{co['title']} has no annual figures in its XBRL data")
     rat = [ratios(r, rows[i + 1] if i + 1 < len(rows) else None) for i, r in enumerate(rows)]
     val = valuation(ticker, facts, rows[0])
-    f = piotroski(rows[0], rows[1] if len(rows) > 1 else None)
-    checks = scorecard(rows, rat, val, f)
+    bank = rows[0]["current_assets"] is None and rows[0]["current_liabilities"] is None
+    f = None if bank else piotroski(rows[0], rows[1] if len(rows) > 1 else None)
+    checks = scorecard(rows, rat, val, f, bank)
     latest = rows[0]
     return {
         "ticker": co["ticker"], "name": facts.get("entityName") or co["title"], "cik": co["cik"],
@@ -375,7 +387,7 @@ def analyze(ticker: str) -> dict:
         "altman": altman(latest, val.get("market_cap")),
         "scorecard": checks,
         "verdict": verdict(checks),
-        "financial_company": latest["current_assets"] is None and latest["revenue"] is None,
+        "financial_company": bank,
         "source": "SEC EDGAR XBRL company facts",
     }
 

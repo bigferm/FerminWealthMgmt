@@ -116,3 +116,20 @@ def test_funds_get_a_plain_answer(monkeypatch):
     monkeypatch.setattr(filings, "lookup", lambda t: None)
     with pytest.raises(filings.FilingError, match="don't file 10-Ks"):
         filings.analyze("VOO")
+
+
+def test_banks_skip_cash_flow_and_piotroski(monkeypatch):
+    g = facts()["facts"]["us-gaap"]
+    for k in ("AssetsCurrent", "LiabilitiesCurrent"):
+        g.pop(k)
+    g["NetCashProvidedByUsedInOperatingActivities"] = flow([30, -40, 10, -90, -150])  # deposit swings
+    bank = {"entityName": "Bank", "facts": {"us-gaap": g, "dei": facts()["facts"]["dei"]}}
+    monkeypatch.setattr(filings, "lookup", lambda t: {"cik": 1, "ticker": t, "title": "Bank"})
+    monkeypatch.setattr(filings, "company_facts", lambda cik: bank)
+    monkeypatch.setattr(filings.quotes, "quotes", lambda s: [{"symbol": s[0], "price": 40.0, "source": "yahoo"}])
+    a = filings.analyze("BNK")
+    names = {c["check"] for c in a["scorecard"]}
+    assert a["financial_company"] and a["piotroski"] is None
+    assert "Free cash flow" not in names and "Book value growth" in names
+    assert next(c for c in a["scorecard"] if c["check"] == "Price")["value"].startswith("earnings yield")
+    assert a["verdict"]["call"] == "fits"

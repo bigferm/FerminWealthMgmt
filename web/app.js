@@ -924,7 +924,7 @@ views.filings = async (root) => {
     </div>
     ${section("Buy-and-hold checks", `<div class="table-wrap"><table class="rt verdicts"><thead><tr><th>Check</th><th>Grade</th><th>Measured</th><th>What it means</th></tr></thead><tbody>
       ${d.scorecard.map(c => `<tr><td>${esc(c.check)}</td><td><span class="pill ${GRADE[c.grade][0]}">${GRADE[c.grade][1]}</span></td><td class="num">${esc(c.value)}</td><td class="why">${esc(c.why)}</td></tr>`).join("")}</tbody></table></div>
-      ${d.financial_company ? '<p class="foot">This looks like a bank or insurer. Margins, current ratio and debt checks read differently for them, so lean on return on equity.</p>' : ""}`, { id: "fa-sc", meta: "Strong 2, fair 1, weak 0; price is judged apart from quality" })}
+      ${d.financial_company ? '<p class="foot">This looks like a bank or insurer, so it is judged on return on equity, book value growth and earnings yield. Free cash flow, current ratio and the Piotroski and Altman scores don’t fit lenders.</p>' : ""}`, { id: "fa-sc", meta: "Strong 2, fair 1, weak 0; price is judged apart from quality" })}
     ${v.price ? section("Price today", `<dl class="facts">
       <div><dt>Price</dt><dd class="num">${price(v.price)}</dd></div><div><dt>Market value</dt><dd class="num">${big(v.market_cap)}</dd></div>
       <div><dt>Price / earnings</dt><dd class="num">${v.pe != null ? nf(1).format(v.pe) : dash}</dd></div><div><dt>Price / book</dt><dd class="num">${v.pb != null ? nf(1).format(v.pb) : dash}</dd></div>
