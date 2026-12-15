@@ -28,7 +28,7 @@ Keyboard: `1` to `7` jump to a chapter, `[` and `]` step back and forward, `8` o
 
 | # | Chapter | What it shows |
 |---|---|---|
-| I | Now | Net worth and today's change on a title card beside the body, the next money move, and a list of what just arrived |
+| I | Now | A workspace of glass panels: net worth with its chart and the next money move, an **Advice** list ranked from your alerts, moves and notes, your positions, and a watchlist |
 | II | Moves | What to keep, trim, let go of and add, ranked by the dollars they touch: fund overlap, every fund looked through to the companies inside, exposure against a world-weight mix, sectors, fees, cash cushion and Roth IRA, each with its tax catch |
 | III | Holdings | Net worth over time, every position combined across brokers with its verdict, allocation, and each account |
 | IV | Cash | The last 30 days: money in and out, savings rate, spending by day and category, transactions, and any cash move |
@@ -99,9 +99,12 @@ windows/              installer helpers (shortcuts, finding the real Python)
 web/                  front end (plain HTML/CSS/JS, no build step)
   app.js              the seven chapters, the command box and the account forms
   (hub/advisor.py     the money moves: overlap, look-through exposure, fees, keep or let go)
-  world.js            the body and its spindle heart behind every chapter (canvas)
+  cosmos.js           the WebGL sky behind every chapter: orb sheets and a galaxy that feel the day's mood
+  advice.js           ranks alerts, moves and notes into the Advice list
   ferminal.css        the one stylesheet
 tests/                pytest suite, runs offline
 ```
+
+The sky is drawn with WebGL. Where WebGL is missing, the page falls back to a still gradient and opaque panels, and it honours the system's reduced-motion setting by drawing one still frame.
 
 Run the tests with `python -m pytest -q`.
