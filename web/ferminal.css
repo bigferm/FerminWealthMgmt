@@ -150,24 +150,39 @@ main.stage { position: fixed; left: -99999px; top: 0; visibility: hidden; overfl
 .onward .on-l { color: var(--smoke); margin-top: 8px; }
 .onward:hover .on-t { color: var(--moon); transform: translateX(10px); }
 
-/* ---------- I. Now: the title card ---------- */
-#view.nexus-view { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto 1fr auto auto; overflow: hidden; padding-bottom: 20px; }
+/* ---------- I. Now: the workspace ---------- */
+#view.nexus-view { display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; padding: 8px var(--edge) 10px; }
 #view.nexus-view > * { max-width: none; }
-.title-card { grid-column: 1; grid-row: 1; padding-top: clamp(8px, 5vh, 64px); text-shadow: 0 0 24px #07070d, 0 0 2px #07070d; }
-.tc-kicker { color: var(--smoke); font-size: var(--s-3); }
-.tc-figure, .tc-name { font-weight: 400; font-size: clamp(64px, 11vw, 148px); line-height: 1; letter-spacing: -0.03em; margin-top: 6px; }
-.tc-figure .cur { font-size: 0.46em; vertical-align: 0.82em; margin-right: 0.06em; letter-spacing: 0; color: rgba(255, 255, 255, 0.82); }
-.tc-line { font-size: var(--s-4); margin-top: 10px; }
-.tc-credit { margin-top: 6px; font-size: var(--s-2); }
-.title-card .acts { margin-top: 24px; display: flex; }
-.arrivals { grid-column: 1; grid-row: 3; align-self: end; margin-top: 32px; width: min(440px, 100%); text-shadow: 0 0 12px #07070d; }
-.arrivals h2 { font-weight: 400; font-size: var(--s-3); margin-bottom: 6px; }
-.arrivals .li { grid-template-columns: 44px minmax(0, 1fr) auto; }
-.arrivals .k { color: var(--smoke); font-size: var(--s-1); }
-#view.nexus-view .onward { grid-column: 2; grid-row: 4; margin-top: 18px; padding-top: 14px; border-top: 0; justify-self: end; text-shadow: 0 0 12px #07070d; }
-#view.nexus-view .onward .on-t { font-size: var(--s-5); }
+.workspace { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px; min-height: 0; }
+.workspace .panel { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.workspace .panel-b { flex: 1; min-height: 0; overflow-y: auto; }
+.workspace .panel-h h2 { font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
+.panel-networth { grid-column: 1; grid-row: 1; padding: 18px 22px 12px; }
+.panel-positions { grid-column: 1; grid-row: 2; }
+.panel-advice { grid-column: 2; grid-row: 1; max-height: 380px; }
+.panel-watchlist { grid-column: 2; grid-row: 2; }
+.title-card { padding: 0; }
+.tc-kicker { color: var(--smoke); font-size: var(--s-1); letter-spacing: 0.08em; text-transform: uppercase; }
+.tc-figure, .tc-name { font-weight: 300; font-size: clamp(44px, 5.4vw, 80px); line-height: 1.05; letter-spacing: -0.03em; margin-top: 4px; }
+.tc-figure .cur { font-size: 0.5em; vertical-align: 0.6em; margin-right: 0.05em; letter-spacing: 0; color: rgba(255, 255, 255, 0.7); }
+.tc-line { font-size: var(--s-3); margin-top: 4px; }
+.tc-credit { margin-top: 4px; font-size: var(--s-1); }
+.title-card .acts { margin-top: 18px; display: flex; }
+.nw-wrap { margin-top: 10px; }
+.li.adv { grid-template-columns: 52px minmax(0, 1fr) auto; }
+.li.adv .t { white-space: normal; }
+.adv-k { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--smoke); }
+.adv-alert { color: var(--warn); } .adv-move { color: var(--moon); }
+#view.nexus-view .onward { margin-top: 6px; padding: 0; border-top: 0; justify-self: end; }
+#view.nexus-view .onward .on-t { font-size: var(--s-4); }
 .tick-up { animation: tickup 1.2s var(--ease); } .tick-down { animation: tickdown 1.2s var(--ease); }
 @keyframes tickup { from { color: var(--gain); } } @keyframes tickdown { from { color: var(--loss); } }
+@media (max-width: 900px) {
+  #view.nexus-view { overflow-y: auto; display: block; }
+  .workspace { display: flex; flex-direction: column; }
+  .panel-advice { max-height: none; }
+  .workspace .panel-b.scroll { max-height: 320px; }
+}
 
 /* ---------- lists ---------- */
 .list { display: flex; flex-direction: column; }

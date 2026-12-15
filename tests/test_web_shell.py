@@ -52,3 +52,11 @@ def test_advice_script_is_served_and_loaded(client):
     assert r.status_code == 200
     assert "rank" in r.text
     assert "/static/advice.js" in client.get("/").text
+
+
+def test_now_workspace_panels_are_declared(client):
+    js = client.get("/static/app.js").text
+    for panel in ("panel-networth", "panel-watchlist", "panel-positions", "panel-advice"):
+        assert panel in js
+    assert "Advice.rank" in js and "Cosmos.setMood" in js and "Cosmos.pulse" in js
+    assert "World.setData(data)" not in js

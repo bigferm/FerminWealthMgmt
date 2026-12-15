@@ -408,16 +408,39 @@ function download(name, rows) {
 // ---------- views ----------
 const views = {};
 
-// I. Now: the title card over the tree
+// I. Now: a workspace of glass panels over the cosmos: net worth and its chart, the advice, what you hold, what you watch
+const pctClamp = v => Math.max(-1, Math.min(1, (v || 0) / 2));
 views.nexus = async (root) => {
-  let err = null;
-  const s = await summary().catch(e => { err = e; return null; });
-  root.innerHTML = `<div class="title-card" id="hud-worth" aria-live="polite"></div>
-    <section class="arrivals" aria-labelledby="inflow-h"><h2 id="inflow-h">Just arrived <span class="meta" id="inflow-meta"></span></h2><div class="list" id="inflow"></div></section>
-    ${onward("nexus")}`;
-  if (err) $("#hud-worth", root).innerHTML = `<p class="tc-kicker">Net worth</p>${blockError("net worth", err)}`;
-  else updateWorthHud(s, root);
-  drawInflow(false, root);
+  const s = await summary().catch(e => ({ __error: e }));
+  const [hist, idx, wl, mv, res, al] = await Promise.all([opt(api("/api/networth/history")), opt(api("/api/market/indices")), opt(api("/api/market/watchlist")),
+    opt(moves(), { moves: [] }), opt(api("/api/research?limit=40"), { notes: [] }), opt(api("/api/alerts"), { unread: 0, alerts: [] })]);
+  root.innerHTML = `<div class="workspace">
+    <section class="panel panel-networth" aria-label="Net worth"><div class="title-card" id="hud-worth" aria-live="polite"></div>
+      <div class="nw-wrap"><div id="nw-range-slot"></div><div id="nw-chart"></div></div></section>
+    <section class="panel panel-advice" aria-labelledby="adv-h"><header class="panel-h"><h2 id="adv-h">Advice</h2><span class="meta" id="adv-meta"></span></header><div class="panel-b" id="advice"></div></section>
+    <section class="panel panel-positions" aria-labelledby="pos-h"><header class="panel-h"><h2 id="pos-h">Positions</h2><a class="meta" href="#holdings" data-view="holdings">All holdings</a></header><div class="panel-b scroll" id="positions"></div></section>
+    <section class="panel panel-watchlist" aria-labelledby="wl-hh"><header class="panel-h"><h2 id="wl-hh">Watchlist</h2><a class="meta" href="#markets" data-view="markets">Markets</a></header><div class="panel-b scroll" id="watch"></div></section>
+  </div>${onward("nexus")}`;
+
+  if (failed(s)) { $("#hud-worth", root).innerHTML = `<p class="tc-kicker">Net worth</p>${blockError("net worth", s.__error)}`; $("#nw-chart", root).innerHTML = ""; $("#positions", root).innerHTML = blockError("positions", s.__error); }
+  else {
+    updateWorthHud(s, root);
+    drawNetWorth(failed(hist) ? null : hist, s, root, 170);
+    const tops = s.top_holdings || [];
+    $("#positions", root).innerHTML = tops.length ? `<div class="list">${tops.map(h => `<button type="button" class="li act three" data-sym="${esc(h.symbol)}"><span class="t">${esc(h.symbol)} <span class="muted num">${nf(1).format(h.weight)}%</span></span><span class="num">${money(h.value, 0)}</span><span class="num ${dir(h.day_change_pct)}">${spct(h.day_change_pct)}</span></button>`).join("")}</div>`
+      : `<div class="empty">Nothing held yet.</div>`;
+  }
+
+  const quotes = failed(idx) && failed(wl) ? null : [...(failed(idx) ? [] : idx.slice(0, 4)), ...(failed(wl) ? [] : wl)].filter((q, i, a) => a.findIndex(x => x.symbol === q.symbol) === i);
+  $("#watch", root).innerHTML = !quotes ? blockError("the watchlist", wl.__error) : quotes.length ? `<div class="list">${quotes.map(q => `<button type="button" class="li act three" data-sym="${esc(q.symbol)}"><span class="t">${esc(q.name || q.symbol)}</span><span class="num muted">${price(q.price)}</span><span class="num ${dir(q.change_pct)}">${spct(q.change_pct)}</span></button>`).join("")}</div>` : `<div class="empty">The watchlist is empty.</div>`;
+
+  const items = Advice.rank({ moves: (mv.moves || []).map(m => ({ ...m, label: VERDICT[m.kind] || m.kind })), notes: res.notes || [], alerts: al.alerts || [], unread: al.unread });
+  const noAccts = !failed(s) && !s.accounts?.length;
+  $("#adv-meta", root).textContent = items.length ? `${items.length} to look at` : "";
+  $("#advice", root).innerHTML = noAccts ? `<div class="empty">Connect an account and Ferminal will tell you what to do next. <a href="#accounts" data-view="accounts">Connect an account</a></div>`
+    : items.length ? `<div class="list">${items.map((it, i) => `<button type="button" class="li act adv" data-adv="${i}"><span class="adv-k adv-${it.kind}">${it.kind === "alert" ? "Alert" : it.kind === "move" ? "Move" : "Note"}</span><span class="t">${esc(it.title)}</span><span class="num muted">${esc(it.sub)}</span></button>`).join("")}</div>`
+    : `<div class="empty">Nothing needs you right now.</div>`;
+  root.querySelectorAll("[data-adv]").forEach(el => el.addEventListener("click", () => pickItem(items[+el.dataset.adv])));
 };
 
 function updateWorthHud(s = state.summary, root = document) {
@@ -580,14 +603,14 @@ views.holdings = async (root) => {
         ${a.cash ? `<tr><td class="muted">Cash</td><td class="meta hide-md">Sweep and buying power</td><td></td><td class="n num">${money(a.cash)}</td><td class="n">${dash}</td></tr>` : ""}</tbody></table></div>` : ""}</div>`).join("")}</div>`).join(""), { id: "ac-h" })}
     ${onward("holdings")}`;
   allocation(parts, assets, $("#alloc", root));
-  drawNetWorth(failed(hist) ? null : hist, s, root);
+  drawNetWorth(failed(hist) ? null : hist, s, root, 170);
   const pick = n => { state.portfolioInst = n; render(); };
   root.querySelectorAll("#pf-tabs [data-tab]").forEach(b => b.addEventListener("click", () => pick(b.dataset.tab)));
   root.querySelectorAll("[data-sort]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.sort; state.holdingsSort = { key: k, desc: state.holdingsSort.key === k ? !state.holdingsSort.desc : true }; render(); }));
   root.querySelector("[data-export]")?.addEventListener("click", () => download(`holdings-${iso(new Date())}.csv`, [["Symbol", "Name", "Quantity", "Value", "Today %", "Gain", "Gain %", "Weight %", "Where"], ...rows.map(h => [h.symbol, h.name, h.quantity, h.value, h.day_change_pct, h.gain, h.gain_pct, h.weight, h.accounts.join("; ")])]));
 };
 
-function drawNetWorth(hist, s, root = document) {
+function drawNetWorth(hist, s, root = document, height = 240) {
   const box = $("#nw-chart", root), slot = $("#nw-range-slot", root);
   if (!box) return;
   if (!hist) { box.innerHTML = blockError("net-worth history"); return; }
@@ -598,11 +621,11 @@ function drawNetWorth(hist, s, root = document) {
   let sel = pts.filter(p => p.d >= cut);
   if (sel.length < 2) sel = pts.length >= 2 ? pts.slice(-2) : [{ d: iso(new Date()), v: s.net_worth }, { d: iso(new Date()), v: s.net_worth }];
   slot.innerHTML = rangeSel("nw-range", ["1W", "1M", "3M", "YTD", "1Y", "All"], state.nwRange, pts.length < 2 ? `History starts today. A snapshot is taken every 6 hours.` : "A snapshot every 6 hours");
-  Charts.line(box, { labels: sel.map(p => p.d), series: [{ name: "Net worth", values: sel.map(p => p.v) }], format: v => money(v, 0), tickFormat: kmoney, height: 240, endLabel: true, min: fitMin(sel.map(p => p.v)), xAt: fiveDates(sel.length) });
+  Charts.line(box, { labels: sel.map(p => p.d), series: [{ name: "Net worth", values: sel.map(p => p.v) }], format: v => money(v, 0), tickFormat: kmoney, height, endLabel: true, min: fitMin(sel.map(p => p.v)), xAt: fiveDates(sel.length) });
   slot.querySelector("#nw-range").addEventListener("click", e => {
     const b = e.target.closest("[data-range]"); if (!b || b.dataset.range === state.nwRange) return;
     state.nwRange = b.dataset.range;
-    drawNetWorth(hist, s, document); $(`#nw-range [data-range="${state.nwRange}"]`)?.focus();
+    drawNetWorth(hist, s, document, height); $(`#nw-range [data-range="${state.nwRange}"]`)?.focus();
   });
   placeFilaments(slot);
 }
@@ -1220,47 +1243,20 @@ const seen = new Set();
 let inflow = [], lastCheck = null, ribbonsAt = 0;
 
 async function feedWorld(firstLoad) {
-  // each source is optional: a slow market feed shouldn't keep the tree from showing the rest
+  // each source is optional: a slow feed shouldn't keep the rest from showing
   const o = (p, empty) => p.catch(() => empty);
-  const [s, newsItems, res, idx, wl] = await Promise.all([o(summary(!firstLoad), null), o(api("/api/news?limit=40"), []), o(api("/api/research?limit=60"), { notes: [] }),
-    o(api("/api/market/indices"), []), o(api("/api/market/watchlist"), [])]);
+  const [s, newsItems, res] = await Promise.all([o(summary(!firstLoad), null), o(api("/api/news?limit=40"), []), o(api("/api/research?limit=60"), { notes: [] })]);
   const mv = s ? await o(moves(), { moves: [] }) : { moves: [] };
   lastCheck = new Date();
-  if (!s) { drawInflow(); return; }
-  const data = {
-    moves: mv.moves.map(m => ({ id: "mv:" + m.id + ":" + Math.round(m.amount), title: m.title, sub: `${VERDICT[m.kind] || m.kind}${m.amount ? `, ${money(m.amount, 0)}` : ""}`, action: { view: "moves" } })),
-    portfolio: s.top_holdings.map(h => ({ id: "h:" + h.symbol, title: `${h.symbol}  ${money(h.value)}`, sub: `${spct(h.day_change_pct)} today, ${spct(h.gain_pct, 1)} on cost`, change: h.day_change_pct, weight: h.weight, action: { quote: h.symbol } })),
-    markets: [...idx, ...wl].map(q => ({ id: "m:" + q.symbol, title: `${q.name || q.symbol}  ${price(q.price)}`, sub: `${spct(q.change_pct)} today`, change: q.change_pct, action: { quote: q.symbol } })),
-    news: newsItems.map(n => ({ id: "n:" + (n.link || n.title), title: n.title, sub: n.source, action: { link: n.link } })),
-    research: res.notes.filter(n => n.agent !== "hustle").map(n => ({ id: "r:" + n.id, title: n.title, sub: AGENTS[n.agent] || "Research", action: { view: "research", agent: n.agent } })),
-    hustle: res.notes.filter(n => n.agent === "hustle").map(n => ({ id: "r:" + n.id, title: n.title, sub: "Side income", action: { view: "research", agent: "hustle" } })),
-    cash: s.cashflow.categories.map(c => ({ id: "c:" + c.name, title: c.name, sub: `${money(c.amount)} spent in 30 days`, action: { view: "cash" } })),
-  };
-  World.setData(data);
-  // price histories for the ribbons that orbit the tree: once at idle after opening, then every 30 minutes
-  if (Date.now() - ribbonsAt > 30 * 60e3) {
-    ribbonsAt = Date.now();
-    const later = window.requestIdleCallback || (f => setTimeout(f, 1500));
-    later(() => {
-      const syms = [...new Set(["SPY", ...s.top_holdings.slice(0, 5).map(h => h.symbol)])].slice(0, 6);
-      Promise.all(syms.map(sym => api(`/api/market/history/${encodeURIComponent(sym)}?period=3mo`).then(hist => {
-        const h = s.top_holdings.find(x => x.symbol === sym), q = idx.concat(wl).find(x => x.symbol === sym);
-        const closes = hist.map(r => r.close);
-        const change = h ? h.day_change_pct : q ? q.change_pct : (closes.at(-1) / closes.at(-2) - 1) * 100;
-        return closes.length > 5 ? { symbol: sym, points: closes, change } : null;
-      }).catch(() => null))).then(r => World.setData({ ribbons: r.filter(Boolean) }));
-    });
-  }
-  // a comet only for an item that really arrived since the last check
-  let delay = 0;
-  for (const [stream, list] of Object.entries(data)) for (const it of list) {
-    if (seen.has(it.id)) continue;
-    seen.add(it.id);
-    if (!firstLoad) { setTimeout(() => World.pulseFrom(stream, it, { size: 3.4, speed: 2.6 }), delay); delay += 350; }
-  }
-  if (firstLoad) // on opening, each stream sends its freshest real items down the tree
-    Object.entries(data).forEach(([stream, list]) => list.slice(0, 2).forEach((it, i) => setTimeout(() => World.pulseFrom(stream, it, { size: 3 }), 400 + i * 1100 + Math.random() * 600)));
-  if (state.view === "nexus") { updateWorthHud(s); drawInflow(); }
+  if (!s) return;
+  // the cosmos feels the day: gains warm and brighten it, drawdowns dim it
+  Cosmos.setMood(pctClamp(s.day_change_pct));
+  const ids = [...mv.moves.map(m => "mv:" + m.id + ":" + Math.round(m.amount)), ...newsItems.map(n => "n:" + (n.link || n.title)), ...res.notes.map(n => "r:" + n.id)];
+  const fresh = ids.filter(id => !seen.has(id));
+  ids.forEach(id => seen.add(id));
+  if (firstLoad) setTimeout(() => Cosmos.pulse(0.7), 500);
+  else if (fresh.length) Cosmos.pulse(Math.min(1, 0.4 + fresh.length * 0.1));
+  if (!firstLoad && state.view === "nexus") render();   // a quiet redraw: scroll and focus stay where they are
 }
 
 function pickItem(it) {
