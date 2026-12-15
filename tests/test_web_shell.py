@@ -82,3 +82,31 @@ def test_cosmos_ships_without_its_test_hook_and_falls_back_to_an_opaque_surface(
     css = client.get("/static/ferminal.css").text
     off = css.split('data-cosmos="off"] {', 1)[1].split("}", 1)[0]
     assert "--glass: #" in off   # opaque: no alpha channel, so nothing depends on the sky for contrast
+
+
+# ---- final review fixes ----
+
+def test_cosmos_refuses_software_webgl_and_can_turn_itself_off(client):
+    js = client.get("/static/cosmos.js").text
+    assert "failIfMajorPerformanceCaveat: true" in js
+    assert "turnOff" in js   # still over budget at the light setting: stop drawing and leave the gradient
+    assert 'html[data-cosmos="off"] .cosmos' in client.get("/static/ferminal.css").text
+
+
+def test_ripple_has_no_pow_of_a_negative_base(client):
+    js = client.get("/static/cosmos.js").text
+    assert "pow((length" not in js
+
+
+def test_now_refresh_keeps_focus_scroll_and_an_open_drawer(client):
+    js = client.get("/static/app.js").text
+    for key in ('data-fk="adv:', 'data-fk="pos:', 'data-fk="wl:'):
+        assert key in js
+    assert "panelScroll" in js
+    assert 'classList.contains("hidden")) render()' in js.replace("\n", " ") or "drawerClosed()" in js
+
+
+def test_unbacked_chapter_figures_have_a_legibility_shadow(client):
+    css = client.get("/static/ferminal.css").text
+    line = [l for l in css.splitlines() if l.startswith(".figures") and "text-shadow" in l]
+    assert line

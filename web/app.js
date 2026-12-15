@@ -414,18 +414,18 @@ views.nexus = async (root) => {
     updateWorthHud(s, root);
     drawNetWorth(failed(hist) ? null : hist, s, root, 170);
     const tops = s.top_holdings || [];
-    $("#positions", root).innerHTML = tops.length ? `<div class="list">${tops.map(h => `<button type="button" class="li act three" data-sym="${esc(h.symbol)}"><span class="t">${esc(h.symbol)} <span class="muted num">${nf(1).format(h.weight)}%</span></span><span class="num">${money(h.value, 0)}</span><span class="num ${dir(h.day_change_pct)}">${spct(h.day_change_pct)}</span></button>`).join("")}</div>`
+    $("#positions", root).innerHTML = tops.length ? `<div class="list">${tops.map(h => `<button type="button" class="li act three" data-fk="pos:${esc(h.symbol)}" data-sym="${esc(h.symbol)}"><span class="t">${esc(h.symbol)} <span class="muted num">${nf(1).format(h.weight)}%</span></span><span class="num">${money(h.value, 0)}</span><span class="num ${dir(h.day_change_pct)}">${spct(h.day_change_pct)}</span></button>`).join("")}</div>`
       : `<div class="empty">Nothing held yet.</div>`;
   }
 
   const quotes = failed(idx) && failed(wl) ? null : [...(failed(idx) ? [] : idx.slice(0, 4)), ...(failed(wl) ? [] : wl)].filter((q, i, a) => a.findIndex(x => x.symbol === q.symbol) === i);
-  $("#watch", root).innerHTML = !quotes ? blockError("the watchlist", wl.__error) : quotes.length ? `<div class="list">${quotes.map(q => `<button type="button" class="li act three" data-sym="${esc(q.symbol)}"><span class="t">${esc(q.name || q.symbol)}</span><span class="num muted">${price(q.price)}</span><span class="num ${dir(q.change_pct)}">${spct(q.change_pct)}</span></button>`).join("")}</div>` : `<div class="empty">The watchlist is empty.</div>`;
+  $("#watch", root).innerHTML = !quotes ? blockError("the watchlist", wl.__error) : quotes.length ? `<div class="list">${quotes.map(q => `<button type="button" class="li act three" data-fk="wl:${esc(q.symbol)}" data-sym="${esc(q.symbol)}"><span class="t">${esc(q.name || q.symbol)}</span><span class="num muted">${price(q.price)}</span><span class="num ${dir(q.change_pct)}">${spct(q.change_pct)}</span></button>`).join("")}</div>` : `<div class="empty">The watchlist is empty.</div>`;
 
   const items = Advice.rank({ moves: (mv.moves || []).map(m => ({ ...m, label: VERDICT[m.kind] || m.kind })), notes: res.notes || [], alerts: al.alerts || [], unread: al.unread });
   const noAccts = !failed(s) && !s.accounts?.length;
   $("#adv-meta", root).textContent = items.length ? `${items.length} to look at` : "";
   $("#advice", root).innerHTML = noAccts ? `<div class="empty">Connect an account and Ferminal will tell you what to do next. <a href="#accounts" data-view="accounts">Connect an account</a></div>`
-    : items.length ? `<div class="list">${items.map((it, i) => `<button type="button" class="li act adv" data-adv="${i}"><span class="adv-k adv-${it.kind}">${it.kind === "alert" ? "Alert" : it.kind === "move" ? "Move" : "Note"}</span><span class="t">${esc(it.title)}</span><span class="num muted">${esc(it.sub)}</span></button>`).join("")}</div>`
+    : items.length ? `<div class="list">${items.map((it, i) => `<button type="button" class="li act adv" data-fk="adv:${esc(it.id)}" data-adv="${i}"><span class="adv-k adv-${it.kind}">${it.kind === "alert" ? "Alert" : it.kind === "move" ? "Move" : "Note"}</span><span class="t">${esc(it.title)}</span><span class="num muted">${esc(it.sub)}</span></button>`).join("")}</div>`
     : `<div class="empty">Nothing needs you right now.</div>`;
   root.querySelectorAll("[data-adv]").forEach(el => el.addEventListener("click", () => pickItem(items[+el.dataset.adv])));
 };
@@ -1227,6 +1227,8 @@ async function showVersion() {
 
 // ---------- the living world ----------
 const seen = new Set();
+const drawerClosed = () => $("#drawer").classList.contains("hidden");
+const panelScroll = () => Object.fromEntries($$(".workspace .panel-b").map(el => [el.id, el.scrollTop]));
 let lastCheck = null;
 
 async function feedWorld(firstLoad) {
@@ -1243,7 +1245,11 @@ async function feedWorld(firstLoad) {
   ids.forEach(id => seen.add(id));
   if (firstLoad) setTimeout(() => Cosmos.pulse(0.7), 500);
   else if (fresh.length) Cosmos.pulse(Math.min(1, 0.4 + fresh.length * 0.1));
-  if (!firstLoad && state.view === "nexus") render();   // a quiet redraw: scroll and focus stay where they are
+  if (!firstLoad && state.view === "nexus" && drawerClosed()) {   // a quiet redraw: focus, and each panel's scroll, stay where they are
+    const keep = panelScroll();
+    await render();
+    $$(".workspace .panel-b").forEach(el => { el.scrollTop = keep[el.id] || 0; });
+  }
 }
 
 function pickItem(it) {

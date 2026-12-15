@@ -54,6 +54,7 @@ svg { display: block; }
 /* no WebGL: a still gradient sky, and panels turn opaque so nothing depends on the sky for contrast */
 html[data-cosmos="off"] body { background: radial-gradient(90% 80% at 60% 20%, #1a1647 0%, #0a0a1f 55%, #05050d 100%); }
 html[data-cosmos="off"] { --glass: #10102a; --glass-blur: 0px; }
+html[data-cosmos="off"] .cosmos { display: none; }
 
 /* ---------- glass ---------- */
 .panel { background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 14px; -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2); backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
@@ -121,6 +122,8 @@ main.stage { position: fixed; left: -99999px; top: 0; visibility: hidden; overfl
 .sec { margin-top: 20px; padding: 6px 22px 14px; background: var(--glass); border: 1px solid var(--glass-edge); border-radius: 14px; -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2); backdrop-filter: blur(var(--glass-blur)) saturate(1.2); box-shadow: 0 8px 40px rgba(2, 2, 14, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.05); }
 .sec > .sec-h { padding-top: 14px; }
 .vh { text-shadow: 0 0 28px rgba(5, 6, 16, 0.9); }
+/* what sits straight on the sky, not in a panel, gets a dark halo so numbers stay legible over the galaxy */
+.figures, .tabs, .filters, .next-move, .onward, .first-run { text-shadow: 0 0 18px rgba(5, 6, 16, 0.92), 0 0 3px rgba(5, 6, 16, 0.85); }
 .sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .sec-h h2 { font-weight: 400; font-size: var(--s-4); letter-spacing: -0.01em; }
 .meta { color: var(--smoke); font-size: var(--s-1); }

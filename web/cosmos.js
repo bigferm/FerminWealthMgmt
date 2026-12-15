@@ -53,7 +53,8 @@ void main() {
     layer = orbs(uv + vec2(fl * 3.1, fl * 1.3), t, 2.2 + fl * 1.7, 0.18 + fl * 0.1, 3.0 + fl * 11.0);
     col += layer * mix(0.62, 0.28, fl / 2.0) * mix(vec3(1.0), tint * 1.3, abs(uMood) * 0.35);
   }
-  float ripple = uPulseS * exp(-uPulseT / 1.5) * exp(-pow((length(uv - vec2(0.2, 0.0)) - uPulseT * 1.1) * 2.6, 2.0));
+  float rd = (length(uv - vec2(0.2, 0.0)) - uPulseT * 1.1) * 2.6;
+  float ripple = uPulseS * exp(-uPulseT / 1.5) * exp(-rd * rd);
   col += tint * ripple * 0.5;
   col *= 0.82 + 0.28 * uMood;
   gl_FragColor = vec4(col, 1.0);
@@ -84,7 +85,7 @@ void main() {
 
   let canvas, gl, skyP, starP, quadBuf, starBuf, starCount = 0;
   let mood = 0, moodTarget = 0, layers = 3, quality = "high", pulseS = 0, pulseAt = -99;
-  let raf = 0, lost = false, t0 = performance.now(), last = 0, dpr = 1, ready = false;
+  let raf = 0, lost = false, off = false, t0 = performance.now(), last = 0, dpr = 1, ready = false;
   let probe = [], probed = false, stat = { frames: 0 };
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -147,15 +148,29 @@ void main() {
   }
   function frame(ts) {
     raf = 0;
-    if (lost || document.hidden) return;
+    if (lost || off || document.hidden) return;
     const dt = last ? Math.min(0.1, (ts - last) / 1000) : 0.016; last = ts;
     mood += (moodTarget - mood) * (1 - Math.exp(-dt / 0.7));
-    // a slow machine drops to the lighter sky once, after the first 90 frames
-    if (!probed && stat.frames > 5) { probe.push(dt * 1000); if (probe.length >= 90) { probed = true; if (probe.reduce((a, b) => a + b, 0) / probe.length > 24) setQuality("low"); } }
+    // a slow machine drops to the lighter sky after its first 90 frames, and to none if that is still too slow
+    if (!probed && stat.frames > 5) {
+      probe.push(dt * 1000);
+      if (probe.length >= 90) {
+        const slow = probe.reduce((a, b) => a + b, 0) / probe.length > 24;
+        probe = [];
+        if (!slow) probed = true;
+        else if (quality === "high") setQuality("low");   // measure again at the lighter setting
+        else { turnOff(); return; }                        // still too slow: leave the page on its gradient
+      }
+    }
     draw(now());
     raf = requestAnimationFrame(frame);
   }
+  function turnOff() {
+    off = true; if (raf) cancelAnimationFrame(raf); raf = 0;
+    document.documentElement.dataset.cosmos = "off";
+  }
   function start() {
+    if (off) return;
     if (reduced) { fit(); draw(30); return; }
     if (!raf && !lost && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); }
   }
@@ -164,7 +179,7 @@ void main() {
   function init(c) {
     canvas = c;
     try {
-      gl = c.getContext("webgl", { antialias: false, alpha: false, powerPreference: "high-performance" });
+      gl = c.getContext("webgl", { antialias: false, alpha: false, powerPreference: "high-performance", failIfMajorPerformanceCaveat: true });
       if (!gl) throw new Error("no webgl");
       build();
     } catch (e) {
