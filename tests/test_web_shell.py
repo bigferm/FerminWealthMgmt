@@ -45,3 +45,10 @@ def test_styles_are_sans_and_define_glass(client):
     for token in ("--glass:", "--glass-edge:", "--glass-blur:", "--sans:", ".panel"):
         assert token in css
     assert 'data-cosmos="off"' in css
+
+
+def test_advice_script_is_served_and_loaded(client):
+    r = client.get("/static/advice.js")
+    assert r.status_code == 200
+    assert "rank" in r.text
+    assert "/static/advice.js" in client.get("/").text
