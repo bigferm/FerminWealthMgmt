@@ -1,0 +1,31 @@
+"""The web shell: the files the browser is served and the contracts between them."""
+import os
+import tempfile
+
+os.environ["HUB_DB_PATH"] = os.path.join(tempfile.mkdtemp(), "test.db")
+os.environ["HUB_SCHEDULER"] = "0"
+os.environ["HUB_OFFLINE"] = "1"
+os.environ["HUB_MODE"] = "demo"
+os.environ["HUB_SECRETS_BACKEND"] = "file"
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+from hub.app import app  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def client():
+    with TestClient(app) as c:
+        yield c
+
+
+def test_cosmos_script_is_served_and_declares_its_api(client):
+    r = client.get("/static/cosmos.js")
+    assert r.status_code == 200
+    body = r.text
+    for name in ("init", "setMood", "pulse", "setQuality", "destroy"):
+        assert name in body
+    assert "prefers-reduced-motion" in body
+    assert "webglcontextlost" in body and "webglcontextrestored" in body
+    assert "visibilitychange" in body
