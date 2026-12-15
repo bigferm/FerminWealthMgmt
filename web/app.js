@@ -52,12 +52,12 @@ const CHAPTERS = [
   { key: "markets", n: "VI", name: "Markets", line: "How the market is moving" },
   { key: "research", n: "VII", name: "Research", line: "What your agents found" },
 ];
-const CHAPTER_OF = { screener: "markets", wire: "markets", accounts: null };
+const CHAPTER_OF = { screener: "markets", wire: "markets", filings: "markets", accounts: null };
 // old addresses still land somewhere sensible
 const ALIAS = { overview: "holdings", portfolio: "holdings", cashflow: "cash", forecast: "future", news: "wire", settings: "accounts" };
 // each screen is a camera shot in the world (see SHOTS in world.js)
-const SHOT = { nexus: "nexus", moves: "moves", holdings: "portfolio", cash: "cashflow", future: "forecast", markets: "markets", screener: "screener", wire: "news", research: "research", accounts: "settings" };
-const TITLES = { nexus: "Now", moves: "Moves", holdings: "Holdings", cash: "Cash", future: "Future", markets: "Markets", screener: "Markets", wire: "Markets", research: "Research", accounts: "Accounts" };
+const SHOT = { nexus: "nexus", moves: "moves", holdings: "portfolio", cash: "cashflow", future: "forecast", markets: "markets", screener: "screener", wire: "news", filings: "screener", research: "research", accounts: "settings" };
+const TITLES = { nexus: "Now", moves: "Moves", holdings: "Holdings", cash: "Cash", future: "Future", markets: "Markets", screener: "Markets", wire: "Markets", filings: "Markets", research: "Research", accounts: "Accounts" };
 const chapterOf = v => CHAPTERS.find(c => c.key === (v in CHAPTER_OF ? CHAPTER_OF[v] : v)) || null;
 const AGENTS = { investing: "Investing", hustle: "Side income", brief: "Market brief" };
 
@@ -167,7 +167,7 @@ function placeBead() {
 const COMMANDS = { NEWS: "wire", N: "wire", WIRE: "wire", SCREEN: "screener", EQS: "screener", PORT: "holdings", PF: "holdings", HOLD: "holdings",
   MKT: "markets", WEI: "markets", NEXUS: "nexus", NOW: "nexus", TREE: "nexus", HOME: "nexus", RES: "research", AI: "research", CASH: "cash",
   CONN: "accounts", CONNECT: "accounts", LINK: "accounts", ACCOUNTS: "accounts", FC: "future", FORECAST: "future", FUTURE: "future", WHATIF: "future", WI: "future",
-  MOVES: "moves", MOVE: "moves", ADVICE: "moves", KEEP: "moves", OVERLAP: "moves", EXPOSURE: "moves" };
+  MOVES: "moves", MOVE: "moves", ADVICE: "moves", KEEP: "moves", OVERLAP: "moves", EXPOSURE: "moves", FA: "filings", "10K": "filings", "10-K": "filings" };
 
 $("#cmd").addEventListener("submit", e => {
   e.preventDefault();
@@ -176,6 +176,8 @@ $("#cmd").addEventListener("submit", e => {
   $("#cmd-input").value = ""; $("#cmd-input").blur();
   // a plain-English question goes to the what-if bot
   if (/^(what if|what'?s|how much)\b/i.test(raw) || /\$\s?\d/.test(raw)) { if (state.view === "future") askWhatif(raw); else { state.pendingAsk = raw; go("future"); } return; }
+  const fa = v.match(/^(?:FA|10-?K)\s+([A-Z.\-]{1,10})$/) || v.match(/^([A-Z.\-]{1,10})\s+(?:FA|10-?K)$/);
+  if (fa) { analyzeFiling(fa[1]); return; }
   if (COMMANDS[v]) go(COMMANDS[v]); else openQuote(v, $("#cmd-input"));
 });
 document.addEventListener("keydown", e => {
@@ -319,7 +321,9 @@ async function openQuote(sym, trigger) {
       <p class="disclaimer">Quotes from ${esc(q.source === "demo" ? "the sample feed" : q.source || "the market feed")}.</p>
       <div class="ext"><a class="btn text" target="_blank" rel="noopener" href="https://finviz.com/quote.ashx?t=${encodeURIComponent(sym)}">Finviz</a>
         <a class="btn text" target="_blank" rel="noopener" href="https://finance.yahoo.com/quote/${encodeURIComponent(sym)}">Yahoo Finance</a>
-        <a class="btn text" target="_blank" rel="noopener" href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(sym)}">SEC filings</a></div>`;
+        <a class="btn text" target="_blank" rel="noopener" href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(sym)}">SEC filings</a>
+        <button type="button" class="btn text" data-fa="${esc(sym)}">10-K analysis</button></div>`;
+    $("#drawer-body [data-fa]").addEventListener("click", () => { closeDrawer(); analyzeFiling(sym); });
     const draw = async p => {
       const box = $("#q-chart"); if (!box) return;
       box.classList.add("busy");
@@ -784,7 +788,7 @@ function drawWhatifLog(root = document) {
 }
 
 // V. Markets: Today, Screener and Wire are tabs of one chapter
-const marketTabs = sel => `<nav class="tabs subnav" id="mk-tabs" aria-label="Markets">${[["markets", "Today"], ["screener", "Screener"], ["wire", "Wire"]].map(([k, l]) => `<a href="#${k}" data-view="${k}" data-fk="mk:${k}" ${k === sel ? 'aria-selected="true"' : 'aria-selected="false"'}><span class="lbl">${l}</span></a>`).join("")}<i class="filament" aria-hidden="true"></i></nav>`;
+const marketTabs = sel => `<nav class="tabs subnav" id="mk-tabs" aria-label="Markets">${[["markets", "Today"], ["screener", "Screener"], ["filings", "10-K"], ["wire", "Wire"]].map(([k, l]) => `<a href="#${k}" data-view="${k}" data-fk="mk:${k}" ${k === sel ? 'aria-selected="true"' : 'aria-selected="false"'}><span class="lbl">${l}</span></a>`).join("")}<i class="filament" aria-hidden="true"></i></nav>`;
 
 views.markets = async (root) => {
   const [idx, wl, heat, mv] = await Promise.all([api("/api/market/indices"), opt(api("/api/market/watchlist")), opt(api("/api/market/heatmap")), opt(moves(), { moves: [] })]);
@@ -862,6 +866,79 @@ views.wire = async (root) => {
       : `<div class="empty">No headlines from ${esc(pick || "any source")} right now.</div>`}</section>
     ${onward("markets")}`;
   root.querySelectorAll("#news-tabs [data-tab]").forEach(b => b.addEventListener("click", () => { state.newsSource = b.dataset.tab; render(); }));
+};
+
+// VI. Markets, 10-K: ratio analysis of a company's annual filings, and whether it suits buy and hold
+const GRADE = { good: ["pos", "Strong"], ok: ["warn", "Fair"], bad: ["neg", "Weak"] };
+const CALL = { fits: "up", mixed: "warn-t", avoid: "down" };
+const big = v => v == null ? dash : kmoney(v);
+const RATIOS = [
+  ["Profitability", [["gross_margin", "Gross margin", "%"], ["operating_margin", "Operating margin", "%"], ["net_margin", "Net margin", "%"], ["roic", "Return on invested capital", "%"], ["roe", "Return on equity", "%"], ["roa", "Return on assets", "%"]]],
+  ["Cash flow", [["fcf_margin", "Free cash flow margin", "%"], ["fcf_conversion", "Free cash flow / net income", "%"], ["capex_to_revenue", "Capex / revenue", "%"], ["payout", "Dividends and buybacks / FCF", "%"]]],
+  ["Liquidity", [["current_ratio", "Current ratio", "x"], ["quick_ratio", "Quick ratio", "x"]]],
+  ["Leverage", [["debt_to_equity", "Debt / equity", "x"], ["net_debt_to_ebitda", "Net debt / EBITDA", "x"], ["interest_coverage", "Interest coverage", "x"]]],
+  ["Efficiency", [["asset_turnover", "Asset turnover", "x"]]],
+];
+const LINES = [
+  ["Income statement", [["revenue", "Revenue"], ["gross_profit", "Gross profit"], ["operating_income", "Operating income"], ["net_income", "Net income"], ["eps", "Diluted EPS", "eps"], ["shares", "Diluted shares", "n"]]],
+  ["Balance sheet", [["assets", "Total assets"], ["liabilities", "Total liabilities"], ["equity", "Shareholders’ equity"], ["cash", "Cash"], ["debt", "Debt"], ["current_assets", "Current assets"], ["current_liabilities", "Current liabilities"]]],
+  ["Cash flow", [["cfo", "Cash from operations"], ["capex", "Capital spending"], ["fcf", "Free cash flow"], ["dividends", "Dividends paid"], ["buybacks", "Buybacks"]]],
+];
+const FA_PICKS = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "COST", "KO", "JNJ"];
+const rfmt = (v, u) => v == null ? dash : u === "%" ? `${nf(1).format(v)}%` : `${nf(2).format(v)}x`;
+const lfmt = (v, u) => v == null ? dash : u === "eps" ? price(v) : u === "n" ? compact(v) : big(v);
+
+function analyzeFiling(sym) {
+  state.fa = { sym: String(sym).toUpperCase().trim() };
+  if (state.view === "filings") render(); else go("filings");
+}
+
+views.filings = async (root) => {
+  const fa = state.fa || {};
+  if (fa.sym && !fa.data && !fa.err) {
+    try { fa.data = await api(`/api/filings/${encodeURIComponent(fa.sym)}`); } catch (e) { fa.err = e.message || String(e); }
+  }
+  const d = fa.data;
+  const stocks = (state.summary?.top_holdings || []).filter(h => h.asset_class === "equity").map(h => h.symbol);
+  const picks = [...new Set([...stocks, ...FA_PICKS])].slice(0, 10);
+  const years = d ? [...d.years].reverse() : [];
+  const head = `<thead><tr><th></th>${years.map(y => `<th class="n">${y.fy}</th>`).join("")}</tr></thead>`;
+  const v = d?.valuation || {};
+  root.innerHTML = `
+    ${vhead("filings", d ? { finding: `<span class="${CALL[d.verdict.call]}">${esc(d.verdict.label)}.</span> ${esc(d.verdict.summary)}`,
+        sub: `${esc(d.name)}, ${d.years.length} annual reports to fiscal year ending ${esc(d.fiscal_year_end)}. Figures as filed with the SEC.` }
+      : { sub: "Pick a company. Ferminal reads its 10-Ks from SEC EDGAR and runs the ratios." })}
+    ${marketTabs("filings")}
+    <form class="filters" id="fa-form" autocomplete="off">
+      <label class="fld"><span>Ticker</span><input class="f" name="sym" value="${esc(fa.sym || "")}" maxlength="10" placeholder="AAPL" autocapitalize="characters" spellcheck="false"></label>
+      <button class="btn primary" type="submit">Analyze</button>
+      ${picks.length ? `<div class="chips" aria-label="Quick picks">${picks.map(t => `<button type="button" class="chip" data-pick="${esc(t)}" aria-pressed="${t === fa.sym}">${esc(t)}</button>`).join("")}</div>` : ""}
+    </form>
+    ${fa.err ? `<div class="err" role="status">Couldn't analyze ${esc(fa.sym)}: ${esc(fa.err)}.</div>` : ""}
+    ${d ? `
+    <div class="figures" aria-label="Headline figures">
+      <div class="fig"><div class="fig-l">Quality</div><div class="fig-v num">${d.verdict.quality}</div><div class="fig-d">out of 100, from the checks below</div></div>
+      <div class="fig"><div class="fig-l">Revenue growth</div><div class="fig-v num">${d.growth.revenue_cagr != null ? spct(d.growth.revenue_cagr, 1) : dash}</div><div class="fig-d">a year over ${d.growth.years} years</div></div>
+      <div class="fig"><div class="fig-l">Piotroski F-score</div><div class="fig-v num">${d.piotroski ? `${d.piotroski.score}<span class="muted">/${d.piotroski.out_of}</span>` : dash}</div><div class="fig-d">7 or more is strong</div></div>
+      <div class="fig"><div class="fig-l">Altman Z</div><div class="fig-v num">${d.altman ? nf(2).format(d.altman.z) : dash}</div><div class="fig-d">${d.altman ? { safe: "Safe zone, above 2.99", grey: "Grey zone, 1.81 to 2.99", distress: "Distress zone, below 1.81" }[d.altman.zone] : "Needs a live price"}</div></div>
+    </div>
+    ${section("Buy-and-hold checks", `<div class="table-wrap"><table class="rt verdicts"><thead><tr><th>Check</th><th>Grade</th><th>Measured</th><th>What it means</th></tr></thead><tbody>
+      ${d.scorecard.map(c => `<tr><td>${esc(c.check)}</td><td><span class="pill ${GRADE[c.grade][0]}">${GRADE[c.grade][1]}</span></td><td class="num">${esc(c.value)}</td><td class="why">${esc(c.why)}</td></tr>`).join("")}</tbody></table></div>
+      ${d.financial_company ? '<p class="foot">This looks like a bank or insurer. Margins, current ratio and debt checks read differently for them, so lean on return on equity.</p>' : ""}`, { id: "fa-sc", meta: "Strong 2, fair 1, weak 0; price is judged apart from quality" })}
+    ${v.price ? section("Price today", `<dl class="facts">
+      <div><dt>Price</dt><dd class="num">${price(v.price)}</dd></div><div><dt>Market value</dt><dd class="num">${big(v.market_cap)}</dd></div>
+      <div><dt>Price / earnings</dt><dd class="num">${v.pe != null ? nf(1).format(v.pe) : dash}</dd></div><div><dt>Price / book</dt><dd class="num">${v.pb != null ? nf(1).format(v.pb) : dash}</dd></div>
+      <div><dt>Price / sales</dt><dd class="num">${v.ps != null ? nf(1).format(v.ps) : dash}</dd></div><div><dt>EV / EBITDA</dt><dd class="num">${v.ev_ebitda != null ? nf(1).format(v.ev_ebitda) : dash}</dd></div>
+      <div><dt>Free cash flow yield</dt><dd class="num">${v.fcf_yield != null ? nf(1).format(v.fcf_yield) + "%" : dash}</dd></div><div><dt>Earnings yield</dt><dd class="num">${v.earnings_yield != null ? nf(1).format(v.earnings_yield) + "%" : dash}</dd></div></dl>`, { id: "fa-px", meta: "Latest fiscal year against today’s quote" }) : ""}
+    ${section("Ratios", `<div class="table-wrap"><table class="rt">${head}<tbody>${RATIOS.map(([g, rows]) => `<tr class="grp"><th colspan="${years.length + 1}">${g}</th></tr>${rows.map(([k, label, u]) =>
+      `<tr><td>${label}</td>${years.map(y => `<td class="n num">${rfmt(y.ratios[k], u)}</td>`).join("")}</tr>`).join("")}`).join("")}</tbody></table></div>`, { id: "fa-r", cls: "wide", meta: "Each fiscal year" })}
+    ${section("Statements", `<div class="table-wrap"><table class="rt">${head}<tbody>${LINES.map(([g, rows]) => `<tr class="grp"><th colspan="${years.length + 1}">${g}</th></tr>${rows.map(([k, label, u]) =>
+      `<tr><td>${label}</td>${years.map(y => `<td class="n num">${lfmt(y[k], u)}</td>`).join("")}</tr>`).join("")}`).join("")}</tbody></table></div>
+      <div class="ext">${d.filing_url ? `<a class="btn text" target="_blank" rel="noopener" href="${esc(d.filing_url)}">Latest 10-K</a>` : ""}<a class="btn text" target="_blank" rel="noopener" href="${esc(d.filings_url)}">Every 10-K on EDGAR</a></div>`, { id: "fa-st", cls: "wide", meta: "Condensed, as filed" })}
+    <p class="disclaimer">Research, not advice. Grades are fixed rules on the company’s own filings; check the 10-K before you buy.</p>` : ""}
+    ${onward("markets")}`;
+  $("#fa-form", root).addEventListener("submit", e => { e.preventDefault(); const t = e.target.sym.value.trim(); if (t) analyzeFiling(t); });
+  root.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => analyzeFiling(b.dataset.pick)));
 };
 
 // VI. Research

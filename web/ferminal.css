@@ -452,3 +452,9 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.3; }
 .rb .rb-why { max-width: 70ch; margin-bottom: 12px; }
 .rb .split { gap: 32px; }
 .rb-list { margin: 8px 0 0 1.2em; }
+
+/* 10-K analysis */
+.rt tr.grp th { text-align: left; font-style: italic; font-weight: normal; color: var(--smoke); padding-top: 18px; }
+section[aria-labelledby="fa-px"] .facts { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 720px) { section[aria-labelledby="fa-px"] .facts { grid-template-columns: 1fr 1fr; } }
+.warn-t { color: var(--warn); }

@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
-from . import advisor, config, connect, connectors, db, forecast, portfolio, rebalance, scheduler, updater
+from . import advisor, config, connect, connectors, db, filings, forecast, portfolio, rebalance, scheduler, updater
 from .agents.researchers import AGENTS, status as agent_status
 from .market import news, quotes
 
@@ -146,6 +146,14 @@ def api_history(symbol: str, period: str = "6mo"):
     if period not in ("1mo", "3mo", "6mo", "1y", "5y"):
         raise HTTPException(400, "bad period")
     return quotes.history(symbol.upper()[:15], period)
+
+
+@app.get("/api/filings/{symbol}")
+def api_filings(symbol: str):
+    try:
+        return filings.analyze(symbol)
+    except filings.FilingError as exc:
+        raise HTTPException(404, str(exc))
 
 
 @app.get("/api/market/screener")
