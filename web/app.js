@@ -951,11 +951,11 @@ const agentPill = a => {
   return `<span class="pill">${a.status === "never run" || !a.status ? "Not run yet" : esc(a.status)}</span>`;
 };
 views.research = async (root) => {
-  const res = await api("/api/research?limit=100");
+  const res = await api("/api/research?limit=200");
   const setup = res.agents.some(a => a.status === "needs setup");
   api("/api/alerts/seen", { method: "POST" }).then(() => alertBadge(0)).catch(() => {});
-  const f = ["", "pinned", ...res.agents.map(a => a.key)].includes(state.researchFilter) ? state.researchFilter : "";
-  const notes = res.notes.filter(n => !f || (f === "pinned" ? n.pinned : n.agent === f)).sort((a, b) => (b.pinned - a.pinned) || Date.parse(b.created_at) - Date.parse(a.created_at));
+  const f = ["", "pinned", "trades", ...res.agents.map(a => a.key)].includes(state.researchFilter) ? state.researchFilter : "";
+  const notes = res.notes.filter(n => !f || (f === "pinned" ? n.pinned : f === "trades" ? n.tags.includes("trade") : n.agent === f)).sort((a, b) => (b.pinned - a.pinned) || Date.parse(b.created_at) - Date.parse(a.created_at));
   const label = k => AGENTS[k] || res.agents.find(a => a.key === k)?.label || k;
   root.innerHTML = `
     ${vhead("research", { sub: setup ? "The agents are off until Claude is signed in." : `${res.notes.length} notes. Agents run on a schedule while the app is open.` })}
@@ -965,13 +965,13 @@ views.research = async (root) => {
       <h3>${esc(label(a.key))}</h3><p>${esc(a.description)}</p>
       <div class="line">${agentPill(a)}${a.external ? "" : `<span class="muted">${every(a.interval_min)}</span>`}</div>${!setup && a.message ? `<div class="line muted">${esc(a.message)}</div>` : ""}
       ${a.external ? "" : `<button type="button" class="btn" data-run="${esc(a.key)}" data-fk="run:${esc(a.key)}" ${setup ? 'disabled title="Sign in to Claude first"' : ""}>Run now</button>`}</div>`).join("")}</div>
-    ${tabs("res-tabs", [{ key: "", label: "All", count: res.notes.length }, ...res.agents.map(a => ({ key: a.key, label: label(a.key), count: res.notes.filter(n => n.agent === a.key).length })), { key: "pinned", label: "Pinned", count: res.notes.filter(n => n.pinned).length }], f, "Filter notes")}
+    ${tabs("res-tabs", [{ key: "", label: "All", count: res.notes.length }, ...res.agents.map(a => ({ key: a.key, label: label(a.key), count: res.notes.filter(n => n.agent === a.key).length })), { key: "trades", label: "Trade log", count: res.notes.filter(n => n.tags.includes("trade")).length }, { key: "pinned", label: "Pinned", count: res.notes.filter(n => n.pinned).length }], f, "Filter notes")}
     <section class="sec notes" aria-label="Notes">${notes.length ? notes.map(n => `<article class="note" data-key="note:${n.id}">
         <h3><span class="t">${esc(n.title)}</span>
           <button type="button" class="icon-btn" data-pin="${n.id}" data-on="${n.pinned}" data-fk="pin:${n.id}" aria-pressed="${!!n.pinned}" aria-label="${n.pinned ? "Unpin note" : "Pin note"}"><span aria-hidden="true">${n.pinned ? "★" : "☆"}</span></button></h3>
         <div class="meta"><span>${esc(label(n.agent))}</span><span class="num">${esc(n.created_at.slice(0, 16).replace("T", " "))}</span>${n.tags.map(t => `<span class="pill">${esc(t)}</span>`).join("")}</div>
         <div class="body">${esc(n.body)}</div></article>`).join("")
-        : `<div class="empty">${f === "pinned" ? "No notes pinned. Pin a note to keep it at the top." : "No notes yet. Run an agent or wait for its next scheduled run."}</div>`}
+        : `<div class="empty">${f === "pinned" ? "No notes pinned. Pin a note to keep it at the top." : f === "trades" ? "No trades logged yet. Each trade the Robinhood desk makes is recorded here with its reasoning." : "No notes yet. Run an agent or wait for its next scheduled run."}</div>`}
       <p class="disclaimer">Research only, not financial advice. Agents never place trades.</p></section>
     ${onward("research")}`;
   root.querySelectorAll("#res-tabs [data-tab]").forEach(b => b.addEventListener("click", () => { state.researchFilter = b.dataset.tab; render(); }));
