@@ -10,6 +10,7 @@ from pathlib import Path
 from . import config, secrets
 from .connectors.csv_import import CsvImportConnector
 from .connectors.plaid_bank import PlaidConnector, call as plaid_call, items as plaid_items, save_items
+from .connectors import rh_snapshot
 from .connectors.robinhood import RobinhoodConnector
 from .connectors.schwab import SchwabConnector
 
@@ -232,4 +233,4 @@ def overview() -> dict:
     from .connectors import live_mode
     return {"live": live_mode(), "mode": config.MODE, "vault": secrets.backend(),
             "robinhood": robinhood.status(), "schwab": schwab_flow.status(),
-            "plaid": plaid_status(), "csv": csv_status()}
+            "plaid": plaid_status(), "csv": csv_status(), "robinhood_mcp": rh_snapshot.sync_status()}

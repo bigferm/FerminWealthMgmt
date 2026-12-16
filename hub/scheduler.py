@@ -1,5 +1,6 @@
 """Background jobs: research agents and daily net-worth snapshots."""
 import logging
+from datetime import datetime, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -20,6 +21,13 @@ def start() -> None:
                        id=f"agent-{key}", coalesce=True, max_instances=1)
     _sched.add_job(portfolio.snapshot, "interval", hours=6,  # recomputes; screens keep the old numbers meanwhile
                    id="snapshot", coalesce=True)
+    from .connectors import rh_snapshot
+    if rh_snapshot.sync_status()["can_sync"]:  # fresh Robinhood balances through Claude, on start and every 4 hours
+        def rh_sync():
+            rh_snapshot.sync()
+            portfolio.refresh()
+        _sched.add_job(rh_sync, "interval", hours=4, id="rh-sync", coalesce=True, max_instances=1,
+                       next_run_time=datetime.now(timezone.utc))
     _sched.start()
     log.info("scheduler started with %d jobs", len(_sched.get_jobs()))
 

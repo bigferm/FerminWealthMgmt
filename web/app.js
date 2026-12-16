@@ -1010,7 +1010,8 @@ views.research = async (root) => {
 // Accounts: outside the journey
 views.accounts = async (root) => {
   const c = await api("/api/connect");
-  const linked = ["robinhood", "schwab", "plaid", "csv"].filter(k => c[k].state === "connected").length;
+  const linked = ["robinhood", "schwab", "plaid", "csv"].filter(k => c[k].state === "connected").length + (c.robinhood_mcp.as_of ? 1 : 0);
+  const rm = c.robinhood_mcp;
   const status = st => st === "connected" ? '<span class="pill pos">Connected</span>' : st === "idle" ? '<span class="pill">Not connected</span>' : st === "keys" ? '<span class="pill warn">Keys saved</span>' : '<span class="pill warn">In progress</span>';
   const card = (key, name, desc, st, detail) => `
     <section class="conn" aria-labelledby="c-${key}">
@@ -1020,16 +1021,28 @@ views.accounts = async (root) => {
         : `<button type="button" class="btn" data-open="${key}" data-fk="open:${key}">Manage</button><button type="button" class="btn text danger" data-disconnect="${key}">Disconnect</button>`}</div>
     </section>`;
   root.innerHTML = `
-    ${vhead("accounts", { finding: linked ? `${linked} of 4 connections linked.` : "No accounts linked yet. Start with your broker.",
+    ${vhead("accounts", { finding: linked ? `${linked} of 5 connections linked.` : "No accounts linked yet. Start with your broker.",
       sub: `Read-only: nothing here can place trades or move money. Credentials stay in your ${esc(c.vault)} on this computer and go only to the institution they belong to.` })}
     <div class="conns">
       ${card("robinhood", "Robinhood", "Stocks, ETFs, crypto and cash", c.robinhood.state, c.robinhood.account ? `Signed in as <span class="num">${esc(c.robinhood.account)}</span>` : "")}
+      <section class="conn" aria-labelledby="c-rhmcp">
+        <div class="conn-head"><h2 id="c-rhmcp">Robinhood through Claude</h2>${rm.running ? '<span class="pill warn">Syncing</span>' : rm.as_of ? '<span class="pill pos">Connected</span>' : '<span class="pill">Not synced</span>'}</div>
+        <p>Every Robinhood account, read through Claude's Robinhood connector. Refreshes every 4 hours while Ferminal is open.</p>
+        <div class="conn-detail">${rm.as_of ? `<span class="num">${rm.accounts}</span> account${rm.accounts === 1 ? "" : "s"}, as of <span class="num">${esc(new Date(rm.as_of).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }))}</span>` : rm.can_sync ? "Not synced yet." : "Needs Claude Code on this PC."}${rm.error ? `<br>Last sync failed: ${esc(rm.error)}` : ""}</div>
+        <div class="conn-actions">${rm.can_sync ? `<button type="button" class="btn${rm.as_of ? "" : " primary"}" data-rhsync ${rm.running ? "disabled" : ""}>${rm.running ? "Syncing" : "Sync now"}</button>` : ""}</div>
+      </section>
       ${card("schwab", "Charles Schwab", "Brokerage, IRA and 401(k) positions", c.schwab.state, c.schwab.state === "connected" ? "Schwab asks for a fresh login every 7 days. Use Manage to renew." : "")}
       ${card("plaid", "Banks and credit cards", "Chase, Ally, Amex and others through Plaid", c.plaid.state === "keys" ? "keys" : c.plaid.state, c.plaid.banks.length ? c.plaid.banks.map(b => `<span class="pill">${esc(b.institution)}</span>`).join("") : c.plaid.state === "keys" ? "Keys saved. Link your first bank." : "")}
       ${card("csv", "Upload a statement", "A CSV export from any bank, no sign-up needed", c.csv.state, c.csv.files.map(f => `<span class="pill">${esc(f.institution)}, ${esc(f.account)}</span>`).join(""))}
     </div>
     <a class="onward" href="#nexus" data-view="nexus"><span class="on-n">I</span><span class="on-t">Back to the journey</span><span class="on-l">Where your money stands</span></a>`;
   root.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => openConnect(b.dataset.open, b)));
+  root.querySelector("[data-rhsync]")?.addEventListener("click", async e => {
+    e.target.disabled = true; e.target.textContent = "Syncing";
+    await post("/api/robinhood/sync", {}).catch(() => {});
+    const wait = async () => { const s = await api("/api/robinhood/sync").catch(() => ({})); if (s.running) return setTimeout(wait, 3000); accountsChanged(); render(); };
+    setTimeout(wait, 3000);
+  });
   root.querySelectorAll("[data-disconnect]").forEach(b => b.addEventListener("click", async () => {
     b.disabled = true; b.textContent = "Disconnecting"; await del(`/api/connect/${b.dataset.disconnect}`).catch(() => {}); accountsChanged(); render();
   }));

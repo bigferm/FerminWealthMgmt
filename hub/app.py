@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
 from . import advisor, config, connect, connectors, db, filings, forecast, portfolio, rebalance, scheduler, updater
+from .connectors import rh_snapshot
 from .agents.researchers import AGENTS, DESK_CARD, DESK_KEY, status as agent_status
 from .market import news, quotes
 
@@ -392,6 +393,33 @@ async def api_csv_upload(institution: str = Form(...), account: str = Form(...),
 @app.delete("/api/connect/csv/{name}")
 def api_csv_remove(name: str):
     return _guard(connect.csv_remove, name)
+
+
+class RhSnapshot(BaseModel):
+    accounts: list[dict]
+
+
+@app.post("/api/robinhood/snapshot")
+def api_rh_snapshot(body: RhSnapshot):
+    """Balances from Claude's read-only Robinhood connector (see hub/connectors/rh_snapshot.py)."""
+    snap = _guard(rh_snapshot.save, body.accounts)
+    _changed()
+    return {"as_of": snap["as_of"], "accounts": len(snap["accounts"])}
+
+
+@app.post("/api/robinhood/sync")
+def api_rh_sync():
+    def run():
+        rh_snapshot.sync()
+        _changed()
+    if not rh_snapshot.sync_status()["running"]:
+        threading.Thread(target=run, daemon=True).start()
+    return {**rh_snapshot.sync_status(), "running": True}
+
+
+@app.get("/api/robinhood/sync")
+def api_rh_sync_status():
+    return rh_snapshot.sync_status()
 
 
 @app.delete("/api/connect/{source}")

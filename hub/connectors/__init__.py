@@ -7,6 +7,7 @@ from .base import Account, Connector, Transaction
 from .csv_import import CsvImportConnector
 from .mock import DemoConnector
 from .plaid_bank import PlaidConnector
+from .rh_snapshot import RobinhoodSnapshotConnector
 from .robinhood import RobinhoodConnector
 from .schwab import SchwabConnector
 
@@ -14,7 +15,7 @@ log = logging.getLogger(__name__)
 
 
 def live_connectors() -> list[Connector]:
-    return [RobinhoodConnector(), SchwabConnector(), PlaidConnector(), CsvImportConnector()]
+    return [RobinhoodConnector(), RobinhoodSnapshotConnector(), SchwabConnector(), PlaidConnector(), CsvImportConnector()]
 
 
 def live_mode() -> bool:

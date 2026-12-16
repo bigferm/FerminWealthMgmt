@@ -156,3 +156,20 @@ def test_agents_report_needs_setup_before_first_run(monkeypatch):
     from hub.agents import researchers, llm
     monkeypatch.setattr(llm, "has_credentials", lambda: False)
     assert {a["status"] for a in researchers.status()} == {"needs setup"}
+
+
+def test_robinhood_snapshot_shows_every_account(tmp_path, monkeypatch):
+    from hub.connectors import rh_snapshot
+    monkeypatch.setattr(rh_snapshot, "FILE", tmp_path / "rh.json")
+    snap = {"accounts": [
+        {"number": "809081813", "name": "Individual", "default": True, "cash": 0,
+         "holdings": [{"symbol": "NVDA", "quantity": 1.5, "price": 120, "cost_basis": 150}]},
+        {"number": "449777879", "name": "MCP", "cash": 100,
+         "holdings": [{"symbol": "VOO", "quantity": 1, "price": 600, "cost_basis": 550, "asset_class": "etf"}]}]}
+    with TestClient(app) as c:
+        assert c.post("/api/robinhood/snapshot", json=snap).status_code == 403  # needs X-Hub
+        assert c.post("/api/robinhood/snapshot", json={"accounts": [{"name": "x"}]}, headers=H).status_code == 400
+        assert c.post("/api/robinhood/snapshot", json=snap, headers=H).json()["accounts"] == 2
+        accts = {a["id"]: a for a in c.get("/api/summary").json()["accounts"]}
+        assert accts["rh-7879"]["balance"] == 700 and accts["rh-1813"]["balance"] == 180
+        assert c.get("/api/connect").json()["robinhood_mcp"]["accounts"] == 2
