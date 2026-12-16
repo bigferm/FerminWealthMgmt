@@ -11,3 +11,4 @@ __pycache__/
 .venv/
 .pytest_cache/
 data/sec/
+data/robinhood_snapshot.json
