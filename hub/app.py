@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
-from . import advisor, config, connect, connectors, db, filings, forecast, portfolio, rebalance, scheduler, updater
+from . import advisor, config, connect, connectors, db, filings, forecast, portfolio, rebalance, scheduler, updater, workflows
 from .connectors import rh_snapshot
 from .agents.researchers import AGENTS, DESK_CARD, DESK_KEY, status as agent_status
 from .market import news, quotes
@@ -216,6 +216,27 @@ def api_run_agent(agent: str):
         raise HTTPException(404, "unknown agent")
     threading.Thread(target=AGENTS[agent].run, daemon=True).start()
     return {"started": agent}
+
+
+class WorkflowRun(BaseModel):
+    subject: str | None = None
+
+
+@app.get("/api/workflows")
+def api_workflows():
+    return workflows.status()
+
+
+@app.post("/api/workflows/{key}/run")
+def api_run_workflow(key: str, body: WorkflowRun):
+    if key not in workflows.WORKFLOWS:
+        raise HTTPException(404, "unknown workflow")
+    try:
+        return {"started": key, "subject": workflows.start(key, body.subject)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.post("/api/research/notes/{note_id}/pin")

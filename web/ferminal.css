@@ -339,6 +339,17 @@ input[type="number"]::-webkit-inner-spin-button { opacity: 0.3; }
 .note h3 { display: flex; justify-content: space-between; gap: 16px; font-weight: 400; font-size: var(--s-4); line-height: 1.2; }
 .note .meta { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; margin: 8px 0 12px; }
 .note .body { white-space: pre-wrap; color: #d6d6d6; font-size: 17px; line-height: 1.6; }
+.note .body.md { white-space: normal; }
+.note .body.md > * + * { margin-top: 10px; }
+.note .body.md h4 { font-weight: 400; font-size: var(--s-3); color: var(--white); margin-top: 22px; }
+.note .body.md h5 { font-weight: 400; font-size: var(--s-2); color: var(--smoke); margin-top: 16px; }
+.note .body.md ul, .note .body.md ol { margin-left: 1.2em; }
+.note .body.md table.rt { font-size: var(--s-1); }
+.note .body.md a { color: inherit; text-decoration: underline; text-decoration-color: var(--ash); }
+.wf-lede { max-width: 62ch; margin-bottom: 22px; }
+.wfs { margin-bottom: 0; }
+.wf .fld { width: 100%; }
+.q-wf { align-items: baseline; }
 .code { font-family: Consolas, "Courier New", monospace; background: var(--cinder); padding: 10px 14px; margin: 10px 0; display: inline-block; }
 .code-in { font-family: Consolas, "Courier New", monospace; font-size: 0.9em; }
 

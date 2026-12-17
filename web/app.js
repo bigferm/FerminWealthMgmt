@@ -57,7 +57,34 @@ const CHAPTER_OF = { screener: "markets", wire: "markets", filings: "markets", a
 const ALIAS = { overview: "holdings", portfolio: "holdings", cashflow: "cash", forecast: "future", news: "wire", settings: "accounts" };
 const TITLES = { nexus: "Now", moves: "Moves", holdings: "Holdings", cash: "Cash", future: "Future", markets: "Markets", screener: "Markets", wire: "Markets", filings: "Markets", research: "Research", accounts: "Accounts" };
 const chapterOf = v => CHAPTERS.find(c => c.key === (v in CHAPTER_OF ? CHAPTER_OF[v] : v)) || null;
-const AGENTS = { investing: "Investing", hustle: "Side income", brief: "Market brief" };
+const AGENTS = { investing: "Investing", hustle: "Side income", brief: "Market brief", workflows: "Workflows" };
+
+// a small markdown reader for notes: headings, lists, tables, bold, code and links; everything escaped first
+function md(text) {
+  const inline = t => esc(t).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+  const cells = l => l.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+  const out = [], lines = String(text ?? "").split(/\r?\n/);
+  let list = null, para = [];
+  const flush = () => { if (para.length) out.push(`<p>${para.map(inline).join("<br>")}</p>`); para = []; if (list) { out.push(`</${list}>`); list = null; } };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i], h = l.match(/^(#{1,4})\s+(.*)/), li = l.match(/^\s*(?:([-*•])|(\d+)[.)])\s+(.*)/);
+    if (!l.trim()) { flush(); continue; }
+    if (h) { flush(); out.push(`<h${h[1].length > 2 ? 5 : 4}>${inline(h[2])}</h${h[1].length > 2 ? 5 : 4}>`); continue; }
+    if (/^\s*\|/.test(l)) {
+      flush(); const rows = [];
+      for (; i < lines.length && /^\s*\|/.test(lines[i]); i++) if (!/^\s*\|[\s:|-]+\|?\s*$/.test(lines[i])) rows.push(cells(lines[i]));
+      i--; const [head, ...body] = rows;
+      out.push(`<div class="table-wrap"><table class="rt"><thead><tr>${head.map(c => `<th>${inline(c)}</th>`).join("")}</tr></thead><tbody>${body.map(r => `<tr>${r.map(c => `<td>${inline(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+      continue;
+    }
+    if (li) { const kind = li[2] ? "ol" : "ul"; if (para.length || list !== kind) { flush(); out.push(`<${kind}>`); list = kind; } out.push(`<li>${inline(li[3])}</li>`); continue; }
+    if (list) flush();
+    para.push(l);
+  }
+  flush();
+  return out.join("");
+}
 
 const state = {
   view: "nexus", summary: null, summaryAt: null, lastGood: {},
@@ -318,8 +345,16 @@ async function openQuote(sym, trigger) {
       <div class="ext"><a class="btn text" target="_blank" rel="noopener" href="https://finviz.com/quote.ashx?t=${encodeURIComponent(sym)}">Finviz</a>
         <a class="btn text" target="_blank" rel="noopener" href="https://finance.yahoo.com/quote/${encodeURIComponent(sym)}">Yahoo Finance</a>
         <a class="btn text" target="_blank" rel="noopener" href="https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${encodeURIComponent(sym)}">SEC filings</a>
-        <button type="button" class="btn text" data-fa="${esc(sym)}">10-K analysis</button></div>`;
+        <button type="button" class="btn text" data-fa="${esc(sym)}">10-K analysis</button></div>
+      <div class="ext q-wf" aria-label="Workflows"><span class="muted">Run</span>${[["thesis", "Thesis check"], ["dcf", "DCF"], ["preview", "Earnings preview"], ["earnings", "Earnings review"], ["competitors", "Competitors"]]
+        .map(([k, l]) => `<button type="button" class="btn text" data-qwf="${k}">${l}</button>`).join("")}<span class="muted" id="q-wf-msg" role="status"></span></div>`;
     $("#drawer-body [data-fa]").addEventListener("click", () => { closeDrawer(); analyzeFiling(sym); });
+    $$("#drawer-body [data-qwf]").forEach(b => b.addEventListener("click", async () => {
+      b.disabled = true;
+      const err = await runWorkflow(b.dataset.qwf, sym);
+      if (err) { $("#q-wf-msg").textContent = err; b.disabled = false; return; }
+      closeDrawer(); state.researchFilter = "workflows"; go("research");
+    }));
     const draw = async p => {
       const box = $("#q-chart"); if (!box) return;
       box.classList.add("busy");
@@ -969,31 +1004,67 @@ const agentPill = a => {
   if (a.status === "ok" && a.last_run) return `<span class="pill pos">Ran ${ago(Date.parse(a.last_run))} ago</span>`;
   return `<span class="pill">${a.status === "never run" || !a.status ? "Not run yet" : esc(a.status)}</span>`;
 };
+const wfPill = w => {
+  const on = w.message ? ` ${esc(w.message)}` : "", when = w.last_run ? ` ${ago(Date.parse(w.last_run))} ago` : "";
+  if (w.status === "needs setup") return '<span class="pill warn">Needs sign-in</span>';
+  if (w.status === "running") return `<span class="pill warn">Running${on}, a few minutes</span>`;
+  if (w.status === "error") return `<span class="pill neg">Failed${when}</span>`;
+  if (w.status === "ok") return `<span class="pill pos">Ran${on}${when}</span>`;
+  return '<span class="pill">Not run yet</span>';
+};
+async function runWorkflow(key, subject) {
+  try { await post(`/api/workflows/${key}/run`, { subject }); return null; } catch (e) { return e.message; }
+}
+function pollWorkflows() {
+  clearTimeout(state.wfPoll);
+  state.wfPoll = setTimeout(() => { if (state.view === "research") render(); }, 15000);
+}
+const wfCard = (w, setup, holdings) => `<form class="agent wf" data-wf="${esc(w.key)}" autocomplete="off">
+  <h3>${esc(w.label)}</h3><p>${esc(w.description)}</p>
+  ${w.input ? `<label class="fld wide"><span>${w.input === "ticker" ? "Ticker" : "Theme, style or sector"}</span><input class="f" name="subject" required
+    ${w.input === "ticker" ? `maxlength="10" placeholder="${esc(holdings[0] || "AAPL")}" list="wf-held" autocapitalize="characters" spellcheck="false"` : `maxlength="120" placeholder="${w.key === "sector" ? "Semiconductors" : "Quality compounders under $50B"}"`}></label>` : ""}
+  <div class="line">${wfPill(w)}</div>
+  ${w.status === "error" && w.message ? `<div class="line muted">${esc(w.message)}</div>` : ""}
+  <button type="submit" class="btn" data-fk="wf:${esc(w.key)}" ${setup || w.status === "running" ? "disabled" : ""}>${w.status === "running" ? "Running" : "Run"}</button></form>`;
+
 views.research = async (root) => {
-  const res = await api("/api/research?limit=200");
+  const [res, wfs] = await Promise.all([api("/api/research?limit=200"), api("/api/workflows").catch(() => [])]);
+  const holdings = (state.summary?.top_holdings || []).filter(h => h.asset_class === "equity").map(h => h.symbol);
   const setup = res.agents.some(a => a.status === "needs setup");
   api("/api/alerts/seen", { method: "POST" }).then(() => alertBadge(0)).catch(() => {});
-  const f = ["", "pinned", "trades", ...res.agents.map(a => a.key)].includes(state.researchFilter) ? state.researchFilter : "";
+  const f = ["", "pinned", "trades", "workflows", ...res.agents.map(a => a.key)].includes(state.researchFilter) ? state.researchFilter : "";
   const notes = res.notes.filter(n => !f || (f === "pinned" ? n.pinned : f === "trades" ? n.tags.includes("trade") : n.agent === f)).sort((a, b) => (b.pinned - a.pinned) || Date.parse(b.created_at) - Date.parse(a.created_at));
   const label = k => AGENTS[k] || res.agents.find(a => a.key === k)?.label || k;
   root.innerHTML = `
     ${vhead("research", { sub: setup ? "The agents are off until Claude is signed in." : `${res.notes.length} notes. Agents run on a schedule while the app is open.` })}
     ${setup ? section("Turn on the research agents", `<p class="muted">The agents use Claude to research the web. Sign in once in Git Bash, then restart the app:</p><div class="code">ant auth login</div>
       <p class="muted">Or put <span class="code-in">ANTHROPIC_API_KEY</span> in Ferminal's .env file.</p>`, { id: "setup-h" }) : ""}
+    ${wfs.length ? section("Workflows", `<p class="muted wf-lede">Analyst playbooks from Claude for Financial Services, run on your holdings when you ask. A report takes a few minutes and lands in the notes below.</p>
+      <datalist id="wf-held">${holdings.map(t => `<option value="${esc(t)}">`).join("")}</datalist>
+      <div class="agents wfs">${wfs.map(w => wfCard(w, setup, holdings)).join("")}</div>`, { id: "wf-h", meta: `${wfs.length} playbooks` }) : ""}
     <div class="agents" aria-label="Agents">${res.agents.map(a => `<div class="agent" data-agent="${esc(a.key)}">
       <h3>${esc(label(a.key))}</h3><p>${esc(a.description)}</p>
       <div class="line">${agentPill(a)}${a.external ? "" : `<span class="muted">${every(a.interval_min)}</span>`}</div>${!setup && a.message ? `<div class="line muted">${esc(a.message)}</div>` : ""}
       ${a.external ? "" : `<button type="button" class="btn" data-run="${esc(a.key)}" data-fk="run:${esc(a.key)}" ${setup ? 'disabled title="Sign in to Claude first"' : ""}>Run now</button>`}</div>`).join("")}</div>
-    ${tabs("res-tabs", [{ key: "", label: "All", count: res.notes.length }, ...res.agents.map(a => ({ key: a.key, label: label(a.key), count: res.notes.filter(n => n.agent === a.key).length })), { key: "trades", label: "Trade log", count: res.notes.filter(n => n.tags.includes("trade")).length }, { key: "pinned", label: "Pinned", count: res.notes.filter(n => n.pinned).length }], f, "Filter notes")}
+    ${tabs("res-tabs", [{ key: "", label: "All", count: res.notes.length }, ...res.agents.map(a => ({ key: a.key, label: label(a.key), count: res.notes.filter(n => n.agent === a.key).length })), { key: "workflows", label: "Workflows", count: res.notes.filter(n => n.agent === "workflows").length }, { key: "trades", label: "Trade log", count: res.notes.filter(n => n.tags.includes("trade")).length }, { key: "pinned", label: "Pinned", count: res.notes.filter(n => n.pinned).length }], f, "Filter notes")}
     <section class="sec notes" aria-label="Notes">${notes.length ? notes.map(n => `<article class="note" data-key="note:${n.id}">
         <h3><span class="t">${esc(n.title)}</span>
           <button type="button" class="icon-btn" data-pin="${n.id}" data-on="${n.pinned}" data-fk="pin:${n.id}" aria-pressed="${!!n.pinned}" aria-label="${n.pinned ? "Unpin note" : "Pin note"}"><span aria-hidden="true">${n.pinned ? "★" : "☆"}</span></button></h3>
         <div class="meta"><span>${esc(label(n.agent))}</span><span class="num">${esc(n.created_at.slice(0, 16).replace("T", " "))}</span>${n.tags.map(t => `<span class="pill">${esc(t)}</span>`).join("")}</div>
-        <div class="body">${esc(n.body)}</div></article>`).join("")
+        <div class="body md">${md(n.body)}</div></article>`).join("")
         : `<div class="empty">${f === "pinned" ? "No notes pinned. Pin a note to keep it at the top." : f === "trades" ? "No trades logged yet. Each trade the Robinhood desk makes is recorded here with its reasoning." : "No notes yet. Run an agent or wait for its next scheduled run."}</div>`}
       <p class="disclaimer">Research only, not financial advice. Agents never place trades.</p></section>
     ${onward("research")}`;
   root.querySelectorAll("#res-tabs [data-tab]").forEach(b => b.addEventListener("click", () => { state.researchFilter = b.dataset.tab; render(); }));
+  root.querySelectorAll("form[data-wf]").forEach(fm => fm.addEventListener("submit", async e => {
+    e.preventDefault();
+    const b = fm.querySelector("button"), pill = fm.querySelector(".pill");
+    b.disabled = true; b.textContent = "Starting";
+    const err = await runWorkflow(fm.dataset.wf, fm.subject?.value);
+    if (err) { pill.className = "pill neg"; pill.textContent = err; b.disabled = false; b.textContent = "Run"; return; }
+    state.researchFilter = "workflows"; render();
+  }));
+  if (wfs.some(w => w.status === "running")) pollWorkflows();
   root.querySelectorAll("[data-run]").forEach(b => b.addEventListener("click", async () => {
     b.disabled = true; b.textContent = "Running";
     const pill = b.closest(".agent").querySelector(".pill"); pill.className = "pill warn"; pill.textContent = "Running, about 2 minutes";

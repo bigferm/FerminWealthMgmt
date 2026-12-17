@@ -34,7 +34,7 @@ Keyboard: `1` to `7` jump to a chapter, `[` and `]` step back and forward, `8` o
 | IV | Cash | The last 30 days: money in and out, savings rate, spending by day and category, transactions, and any cash move |
 | V | Future | Where your money could be in 1 to 50 years, what fund fees cost over 30, a monthly-contribution control and the **What if** box |
 | VI | Markets | Today (indices, sector heatmap, watchlist, and quotes for the funds that fill your gaps), Screener and Wire |
-| VII | Research | Notes from the three agents (the Investing agent now reviews Ferminal's moves); filter, pin, or run an agent now |
+| VII | Research | Workflows (nine analyst playbooks run on demand), notes from the three agents (the Investing agent reviews Ferminal's moves); filter, pin, or run an agent now |
 | 8 | Accounts | Link Robinhood, Schwab, banks (Plaid) or upload a CSV, all inside the app |
 
 ## Forecast and the What if bot
@@ -71,6 +71,8 @@ Three agents run on a schedule while the app is open, using Claude with live web
 | Market brief | 2 h | What drove the indexes, news touching your watchlist, and the week's earnings, Fed and data dates |
 
 To turn the agents on, run `ant auth login` once (or set `ANTHROPIC_API_KEY` in `.env`). Without credentials they stay off and Research says so; only `HUB_MODE=demo` fills the desk with sample notes. Model, effort and intervals are in `.env`; each run costs API tokens, so longer intervals or `AGENT_EFFORT=low` keep it cheap. Agents only read and write notes. Nothing in this app can place trades.
+
+**Workflows** are analyst playbooks from Anthropic's Claude for Financial Services (Apache 2.0, in `hub/playbooks/`): portfolio review, thesis check, earnings preview and review, DCF, competitors, catalyst calendar, idea screen and sector overview. Run one from Research, or from a stock's quote drawer. Claude follows the playbook with web search, your portfolio in percentages and, for a company, its 10-K figures from EDGAR; the report lands in Research under Workflows. Each run is one Claude call with up to 12 searches.
 
 For research around the clock, leave the app open, or install with `-Autostart` so it starts at sign-in.
 
