@@ -173,3 +173,17 @@ def test_robinhood_snapshot_shows_every_account(tmp_path, monkeypatch):
         accts = {a["id"]: a for a in c.get("/api/summary").json()["accounts"]}
         assert accts["rh-7879"]["balance"] == 700 and accts["rh-1813"]["balance"] == 180
         assert c.get("/api/connect").json()["robinhood_mcp"]["accounts"] == 2
+
+
+def test_plaid_uses_cached_balances_when_bank_not_responding(monkeypatch):
+    def fake(path, body, timeout=30):
+        if path == "/accounts/balance/get":
+            raise RuntimeError("this institution is not currently responding to this request")
+        if path == "/transactions/get":
+            raise RuntimeError("institution down")
+        return {"accounts": [{"account_id": "a1", "name": "Checking", "type": "depository", "subtype": "checking",
+                              "balances": {"current": 450.99}}]}
+    monkeypatch.setattr(plaid_bank, "call", fake)
+    monkeypatch.setattr(plaid_bank, "items", lambda: [{"token": "t", "institution": "LMCU"}])
+    c = plaid_bank.PlaidConnector()
+    assert c.accounts()[0].balance == 450.99 and c.transactions() == []

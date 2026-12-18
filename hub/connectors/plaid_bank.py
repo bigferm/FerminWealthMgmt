@@ -42,14 +42,21 @@ def save_items(lst: list[dict]) -> None:
 
 
 def _balances(token: str) -> dict:
-    """Live balances, or Plaid's last cached ones when the bank is slow to answer.
+    """Live balances, or Plaid's last cached ones when the bank is slow or not answering.
 
     /accounts/balance/get asks the bank in real time and can stall well past 15 seconds
     (Plaid's sandbox often does); /accounts/get returns the balances Plaid already holds."""
     try:
         return call("/accounts/balance/get", {"access_token": token}, timeout=15)
-    except httpx.TimeoutException:
+    except (httpx.TimeoutException, RuntimeError):  # e.g. "institution is not currently responding"
         return call("/accounts/get", {"access_token": token}, timeout=15)
+
+
+def _safe(fn, *args):
+    try:
+        return fn(*args)
+    except Exception:
+        return None
 
 
 class PlaidConnector(Connector):
@@ -82,9 +89,9 @@ class PlaidConnector(Connector):
     def transactions(self, days: int = 30) -> list[Transaction]:
         span = {"start_date": (date.today() - timedelta(days=days)).isoformat(), "end_date": date.today().isoformat()}
         with ThreadPoolExecutor(max_workers=8) as pool:
-            got = list(pool.map(lambda it: call("/transactions/get", {"access_token": it["token"], **span}), items()))
+            got = list(pool.map(lambda it: _safe(call, "/transactions/get", {"access_token": it["token"], **span}), items()))
         out = []
-        for resp in got:
+        for resp in filter(None, got):  # one bank down shouldn't hide the others or its balances
             for t in resp["transactions"]:
                 cat = (t.get("personal_finance_category") or {}).get("primary", "Other").replace("_", " ").title()
                 # Plaid uses positive = money out; flip to our convention
