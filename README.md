@@ -8,10 +8,10 @@ The app is seven chapters on a reel at the foot of the screen, numbered I to VII
 
 ## Install the desktop app (Windows)
 
-In Git Bash:
+New here? [SETUP.md](SETUP.md) walks through everything, from what to install first to connecting each account. The short version, in Git Bash:
 
 ```bash
-git clone https://github.com/bigferm/FerminWealthMgmt.git
+git clone -b desktop https://github.com/bigferm/FerminWealthMgmt.git
 cd FerminWealthMgmt
 ./install-windows.sh
 ```
@@ -45,7 +45,7 @@ Keyboard: `1` to `7` jump to a chapter, `[` and `]` step back and forward, `8` o
 
 ## Connecting real accounts
 
-Open **Accounts** (press `7`, or click Accounts in the top bar). Each card walks you through linking. Holdings start coming in as soon as the first account connects.
+Step-by-step instructions are in [SETUP.md](SETUP.md#4-connect-your-accounts). Open **Accounts** (press `8`, or click Accounts in the top bar). Each card walks you through linking. Holdings start coming in as soon as the first account connects.
 
 | Source | What you do in the app | Notes |
 |---|---|---|
@@ -70,7 +70,7 @@ Three agents run on a schedule while the app is open, using Claude with live web
 | Side income | 24 h | Four ways to earn extra this month (a live sign-up bonus, a freelance angle, a small online business, a cash-yield move), each with dollar upside, time cost and the catch |
 | Market brief | 2 h | What drove the indexes, news touching your watchlist, and the week's earnings, Fed and data dates |
 
-To turn the agents on, run `ant auth login` once (or set `ANTHROPIC_API_KEY` in `.env`). Without credentials they stay off and Research says so; only `HUB_MODE=demo` fills the desk with sample notes. Model, effort and intervals are in `.env`; each run costs API tokens, so longer intervals or `AGENT_EFFORT=low` keep it cheap. Agents only read and write notes. Nothing in this app can place trades.
+To turn the agents on, set `ANTHROPIC_API_KEY` in `.env` (on macOS and Linux, `ant auth login` works too). This is billed to your Anthropic Console account, separately from a Claude plan. Without credentials they stay off and Research says so; only `HUB_MODE=demo` fills the desk with sample notes. Model, effort and intervals are in `.env`; each run costs API tokens, so longer intervals or `AGENT_EFFORT=low` keep it cheap. Agents only read and write notes. Nothing in this app can place trades.
 
 **Workflows** are analyst playbooks from Anthropic's Claude for Financial Services (Apache 2.0, in `hub/playbooks/`): portfolio review, thesis check, earnings preview and review, DCF, competitors, catalyst calendar, idea screen and sector overview. Run one from Research, or from a stock's quote drawer. Claude follows the playbook with web search, your portfolio in percentages and, for a company, its 10-K figures from EDGAR; the report lands in Research under Workflows. Each run is one Claude call with up to 12 searches.
 
