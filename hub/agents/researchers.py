@@ -101,15 +101,18 @@ class InvestingAgent(Agent):
         ]
 
 
+PROFILE_KEY = "side_income_profile"  # what the user wrote about themselves on the Side income card
+
+
 class HustleAgent(Agent):
     key = "hustle"
     label = "Side income"
     description = "Four ways to earn extra money this month, each with its dollar upside, time cost and catch."
 
     def prompt(self) -> str:
+        me = db.get_meta(PROFILE_KEY)
         return (f"Today is {date.today():%B %d, %Y}. Find 4 current, legitimate ways for one person in the "
-                "US to earn extra money this month. Who I am: an accounting and tax student who builds AI tools, with up to "
-                "10 hours a week; my edge is tax knowledge plus AI, and I sell through firms rather than to the public. Mix: a bank/brokerage sign-up bonus that is live now, a "
+                f"US to earn extra money this month. {f'Who I am: {me}. ' if me else ''}Mix: a bank/brokerage sign-up bonus that is live now, a "
                 "skill-based freelance or gig angle, a low-cost online side business, and one cash-yield "
                 "move (high-yield savings, T-bills, rewards). For each give realistic $ upside, time cost, "
                 "and the catch. Skip anything that looks like a scam, MLM or gambling.")

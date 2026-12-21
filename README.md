@@ -67,7 +67,7 @@ Three agents run on a schedule while the app is open, using Claude with live web
 | Agent | Default interval | Job |
 |---|---|---|
 | Investing | 12 h | One or two 3-10 year ideas with valuation and what would break the thesis, concentration and rebalancing flags from your actual allocation, and one tax-advantaged or index angle |
-| Side income | 24 h | Four ways to earn extra this month (a live sign-up bonus, a freelance angle, a small online business, a cash-yield move), each with dollar upside, time cost and the catch |
+| Side income | 24 h | Four ways to earn extra this month (a live sign-up bonus, a freelance angle, a small online business, a cash-yield move), each with dollar upside, time cost and the catch. Fill in "About you" on its card in Research to fit the ideas to you |
 | Market brief | 2 h | What drove the indexes, news touching your watchlist, and the week's earnings, Fed and data dates |
 
 To turn the agents on, run `ant auth login` once (or set `ANTHROPIC_API_KEY` in `.env`). Without credentials they stay off and Research says so; only `HUB_MODE=demo` fills the desk with sample notes. Model, effort and intervals are in `.env`; each run costs API tokens, so longer intervals or `AGENT_EFFORT=low` keep it cheap. Agents only read and write notes. Nothing in this app can place trades.

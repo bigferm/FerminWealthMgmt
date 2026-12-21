@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import advisor, config, connect, connectors, db, filings, forecast, portfolio, rebalance, scheduler, updater, workflows
 from .connectors import rh_snapshot
-from .agents.researchers import AGENTS, DESK_CARD, DESK_KEY, status as agent_status
+from .agents.researchers import AGENTS, DESK_CARD, DESK_KEY, PROFILE_KEY, status as agent_status
 from .market import news, quotes
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -176,7 +176,22 @@ def api_news(limit: int = 60):
 
 @app.get("/api/research")
 def api_research(agent: str | None = None, limit: int = 50):
-    return {"agents": [*agent_status(), DESK_CARD], "notes": db.notes(agent, min(limit, 200))}
+    return {"agents": [*agent_status(), DESK_CARD], "notes": db.notes(agent, min(limit, 200)),
+            "profile": db.get_meta(PROFILE_KEY) or ""}
+
+
+class Profile(BaseModel):
+    text: str
+
+
+@app.post("/api/research/profile")
+def api_profile(profile: Profile):
+    """Who the side-income agent is looking for work for. Blank clears it."""
+    text = profile.text.strip()
+    if len(text) > 600:
+        raise HTTPException(422, "600 characters at most")
+    db.set_meta(PROFILE_KEY, text)
+    return {"profile": text}
 
 
 class DeskNote(BaseModel):

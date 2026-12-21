@@ -187,3 +187,17 @@ def test_plaid_uses_cached_balances_when_bank_not_responding(monkeypatch):
     monkeypatch.setattr(plaid_bank, "items", lambda: [{"token": "t", "institution": "LMCU"}])
     c = plaid_bank.PlaidConnector()
     assert c.accounts()[0].balance == 450.99 and c.transactions() == []
+
+
+def test_side_income_profile_is_per_user():
+    from hub import db
+    from hub.agents.researchers import AGENTS
+    from hub.app import app
+    with TestClient(app) as c:
+        assert c.post("/api/research/profile", headers=H, json={"text": ""}).status_code == 200
+        assert "Who I am" not in AGENTS["hustle"].prompt()
+        c.post("/api/research/profile", headers=H, json={"text": " a nurse with 5 hours a week "})
+        assert c.get("/api/research").json()["profile"] == "a nurse with 5 hours a week"
+        assert "Who I am: a nurse with 5 hours a week. Mix" in AGENTS["hustle"].prompt()
+        assert c.post("/api/research/profile", headers=H, json={"text": "x" * 601}).status_code == 422
+        db.delete_meta("side_income_profile")

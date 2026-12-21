@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Every change ships to GitHub AND the desktop app (`CLAUDE.md`: push, update `C:\Users\lukef\Documents\FerminWealthMgmt`, run `./install-windows.sh` only if shortcuts or packages changed, restart the app). If the PC can't be reached, say so.
+- Every change ships to GitHub AND the desktop app (`CLAUDE.md`: push, update the checkout on Luke's PC, run `./install-windows.sh` only if shortcuts or packages changed, restart the app). If the PC can't be reached, say so.
 - Front end stays plain HTML/CSS/JS in `web/`, no build step. No new runtime dependencies.
 - Tests run with `HUB_SCHEDULER=0 HUB_OFFLINE=1 python -m pytest -q`. All 36+ existing tests keep passing.
 - The cosmos honours `prefers-reduced-motion` (static frame, no drift).
@@ -224,5 +224,5 @@ def test_cosmos_off_fallback_has_an_opaque_surface(client):
 
 - [ ] **Step 1: Run** `HUB_SCHEDULER=0 HUB_OFFLINE=1 python -m pytest -q`. Expected: all pass.
 - [ ] **Step 2: Push** the `desktop` branch to origin.
-- [ ] **Step 3: Update the desktop checkout** `C:\Users\lukef\Documents\FerminWealthMgmt`: check `git status` first and stash anything uncommitted, pull, restart the app, and confirm the running version matches (`/api/version`). If the PC can't be reached, say so instead of reporting delivery.
+- [ ] **Step 3: Update the desktop checkout:** check `git status` first and stash anything uncommitted, pull, restart the app, and confirm the running version matches (`/api/version`). If the PC can't be reached, say so instead of reporting delivery.
 - [ ] **Step 4: Update the vault:** the Fermin Terminal Handoff (Current state, Next steps, "Last updated by") and one Log line, per `AGENTS.md`. Link the new decision note.

@@ -6,7 +6,7 @@ Personal finance hub: FastAPI + SQLite in `hub/`, plain HTML/CSS/JS in `web/` (n
 
 Luke's rule: all changes go to the GitHub repo **and** to his installed desktop app, so he can open the app and test them locally.
 
-- The app runs straight from the git checkout at `C:\Users\lukef\Documents\FerminWealthMgmt` on his PC. After pushing, bring that checkout up to date with the change, run `./install-windows.sh` when shortcuts or packages changed, and restart the app.
+- The app runs straight from the git checkout on his PC. After pushing, bring that checkout up to date with the change, run `./install-windows.sh` when shortcuts or packages changed, and restart the app.
 - Before switching or updating that checkout, check `git status` there and stash anything uncommitted rather than discarding it.
 - If his PC can't be reached, say so plainly instead of reporting the change as delivered.
 - `.claude/hooks/desktop-sync.sh` reminds you of this after every `git push`.

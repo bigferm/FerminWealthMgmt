@@ -1045,6 +1045,8 @@ views.research = async (root) => {
     <div class="agents" aria-label="Agents">${res.agents.map(a => `<div class="agent" data-agent="${esc(a.key)}">
       <h3>${esc(label(a.key))}</h3><p>${esc(a.description)}</p>
       <div class="line">${agentPill(a)}${a.external ? "" : `<span class="muted">${every(a.interval_min)}</span>`}</div>${!setup && a.message ? `<div class="line muted">${esc(a.message)}</div>` : ""}
+      ${a.key === "hustle" ? `<form id="me-form" class="rb-ask" autocomplete="off"><label class="fld wide"><span>About you: skills, hours a week, what you sell</span><textarea class="f" name="text" maxlength="600" rows="3" data-fk="me">${esc(res.profile)}</textarea></label>
+        <button type="submit" class="btn text">Save</button></form>` : ""}
       ${a.external ? "" : `<button type="button" class="btn" data-run="${esc(a.key)}" data-fk="run:${esc(a.key)}" ${setup ? 'disabled title="Sign in to Claude first"' : ""}>Run now</button>`}</div>`).join("")}</div>
     ${tabs("res-tabs", [{ key: "", label: "All", count: res.notes.length }, ...res.agents.map(a => ({ key: a.key, label: label(a.key), count: res.notes.filter(n => n.agent === a.key).length })), { key: "workflows", label: "Workflows", count: res.notes.filter(n => n.agent === "workflows").length }, { key: "trades", label: "Trade log", count: res.notes.filter(n => n.tags.includes("trade")).length }, { key: "pinned", label: "Pinned", count: res.notes.filter(n => n.pinned).length }], f, "Filter notes")}
     <section class="sec notes" aria-label="Notes">${notes.length ? notes.map(n => `<article class="note" data-key="note:${n.id}">
@@ -1065,6 +1067,11 @@ views.research = async (root) => {
     state.researchFilter = "workflows"; render();
   }));
   if (wfs.some(w => w.status === "running")) pollWorkflows();
+  $("#me-form").addEventListener("submit", async e => {
+    e.preventDefault();
+    const b = e.target.querySelector("button");
+    try { await post("/api/research/profile", { text: e.target.text.value }); b.textContent = "Saved"; } catch (err) { b.textContent = err.message; }
+  });
   root.querySelectorAll("[data-run]").forEach(b => b.addEventListener("click", async () => {
     b.disabled = true; b.textContent = "Running";
     const pill = b.closest(".agent").querySelector(".pill"); pill.className = "pill warn"; pill.textContent = "Running, about 2 minutes";
