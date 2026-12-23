@@ -16,13 +16,22 @@ TYPE_MAP = {"depository": "checking", "credit": "credit", "investment": "brokera
 HOSTS = {"sandbox": "https://sandbox.plaid.com", "production": "https://production.plaid.com"}
 
 
+class PlaidError(RuntimeError):
+    """A Plaid API error that keeps Plaid's error_code (e.g. ITEM_LOGIN_REQUIRED) for callers to act on."""
+
+    def __init__(self, message: str, code: str = ""):
+        super().__init__(message)
+        self.code = code
+
+
 def call(path: str, body: dict, timeout: float = 30) -> dict:
     env = secrets.get("PLAID_ENV") or "sandbox"
     payload = {"client_id": secrets.get("PLAID_CLIENT_ID"), "secret": secrets.get("PLAID_SECRET"), **body}
     r = httpx.post(HOSTS.get(env, HOSTS["sandbox"]) + path, json=payload, timeout=timeout)
     data = r.json()
     if r.status_code != 200:
-        raise RuntimeError(data.get("error_message") or data.get("error_code") or f"Plaid error {r.status_code}")
+        code = data.get("error_code") or ""
+        raise PlaidError(data.get("error_message") or code or f"Plaid error {r.status_code}", code)
     return data
 
 
@@ -48,6 +57,10 @@ def _balances(token: str) -> dict:
     (Plaid's sandbox often does); /accounts/get returns the balances Plaid already holds."""
     try:
         return call("/accounts/balance/get", {"access_token": token}, timeout=15)
+    except PlaidError as exc:
+        if exc.code == "ITEM_LOGIN_REQUIRED":  # cached balances need the same login, so a second call only wastes time
+            raise
+        return call("/accounts/get", {"access_token": token}, timeout=15)
     except (httpx.TimeoutException, RuntimeError):  # e.g. "institution is not currently responding"
         return call("/accounts/get", {"access_token": token}, timeout=15)
 
@@ -68,12 +81,29 @@ class PlaidConnector(Connector):
     def available(self) -> bool:
         return self.keys_set() and bool(items())
 
+    problems: list[str] = []  # banks that couldn't be read this pass; gather() shows them without hiding the rest
+
     def accounts(self) -> list[Account]:
+        self.problems = []
+
+        def pull(it):
+            # one bank's failure (often "log in again") must not blank every other bank
+            try:
+                return it, _balances(it["token"])
+            except Exception as exc:
+                inst = it.get("institution") or "Bank"
+                if getattr(exc, "code", "") == "ITEM_LOGIN_REQUIRED":
+                    self.problems.append(f"{inst} needs you to sign in again: remove it and link it again in Connect accounts")
+                else:
+                    self.problems.append(f"{inst} didn't answer: {exc}")
+                return it, None
         # every bank at once: a live balance check can take several seconds per bank
         with ThreadPoolExecutor(max_workers=8) as pool:
-            got = list(pool.map(lambda it: (it, _balances(it["token"])), items()))
+            got = list(pool.map(pull, items()))
         out = []
         for it, resp in got:
+            if resp is None:
+                continue
             inst = it.get("institution") or "Bank"
             for a in resp["accounts"]:
                 kind = TYPE_MAP.get(a["type"], "checking")

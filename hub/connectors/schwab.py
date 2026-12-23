@@ -34,8 +34,14 @@ class SchwabConnector(Connector):
             str(self._token_path()), secrets.get("SCHWAB_APP_KEY"), secrets.get("SCHWAB_APP_SECRET"))
 
     def accounts(self) -> list[Account]:
-        c = self.client()
-        resp = c.get_accounts(fields=[c.Account.Fields.POSITIONS])
+        try:
+            c = self.client()
+            resp = c.get_accounts(fields=[c.Account.Fields.POSITIONS])
+        except Exception as exc:
+            if "refresh token" in str(exc).lower() or type(exc).__name__ == "OAuthError":
+                raise RuntimeError("Schwab login expired (Schwab asks for a fresh login every 7 days). "
+                                   "Reconnect it in Connect accounts") from exc
+            raise
         resp.raise_for_status()
         out = []
         for item in resp.json():

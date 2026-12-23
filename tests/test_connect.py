@@ -21,6 +21,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(secrets, "FILE", tmp_path / "secrets.json")
     monkeypatch.setattr(config, "IMPORTS_DIR", tmp_path / "imports")
     monkeypatch.setattr(config, "MODE", "live")
+    from hub.connectors import rh_snapshot
+    monkeypatch.setattr(rh_snapshot, "FILE", tmp_path / "robinhood_snapshot.json")  # never read the real snapshot
     from hub import portfolio
     portfolio.refresh()
     for k in ("PLAID_CLIENT_ID", "PLAID_SECRET", "PLAID_ACCESS_TOKENS", "ROBINHOOD_USERNAME"):
@@ -187,6 +189,63 @@ def test_plaid_uses_cached_balances_when_bank_not_responding(monkeypatch):
     monkeypatch.setattr(plaid_bank, "items", lambda: [{"token": "t", "institution": "LMCU"}])
     c = plaid_bank.PlaidConnector()
     assert c.accounts()[0].balance == 450.99 and c.transactions() == []
+
+
+def test_plaid_one_bank_needing_login_does_not_blank_the_others(monkeypatch):
+    calls = []
+
+    def fake(path, body, timeout=30):
+        calls.append((path, body["access_token"]))
+        if body["access_token"] == "bad":
+            raise plaid_bank.PlaidError("login details changed", "ITEM_LOGIN_REQUIRED")
+        if path == "/transactions/get":
+            return {"transactions": []}
+        return {"accounts": [{"account_id": "a1", "name": "Checking", "type": "depository", "subtype": "checking",
+                              "balances": {"current": 100.0}}]}
+    monkeypatch.setattr(plaid_bank, "call", fake)
+    monkeypatch.setattr(plaid_bank, "items", lambda: [{"token": "bad", "institution": "OldBank"},
+                                                      {"token": "good", "institution": "GoodBank"}])
+    c = plaid_bank.PlaidConnector()
+    out = c.accounts()
+    assert [a.institution for a in out] == ["GoodBank"]
+    assert len(c.problems) == 1 and "OldBank" in c.problems[0] and "sign in again" in c.problems[0]
+    assert ("/accounts/get", "bad") not in calls  # no wasted second call for a login problem
+    from hub import connectors
+    _, _, err = connectors._pull(c)
+    assert err and "OldBank" in err
+
+
+def test_robinhood_failed_login_is_not_remembered_as_logged_in(monkeypatch):
+    import robin_stocks.robinhood as rh
+    from hub.connectors import robinhood as rhc
+    monkeypatch.setattr(rhc.RobinhoodConnector, "_logged_in", False)
+    monkeypatch.setattr(rhc.RobinhoodConnector, "_failed_at", 0.0)
+    tries = []
+    monkeypatch.setattr(rh, "login", lambda *a, **k: tries.append(1))  # robin_stocks returns None on failure
+    conn = rhc.RobinhoodConnector()
+    with pytest.raises(RuntimeError, match="didn't sign in"):
+        conn._login()
+    assert rhc.RobinhoodConnector._logged_in is False
+    with pytest.raises(RuntimeError, match="isn't approved yet"):  # backs off instead of re-prompting the phone
+        conn._login()
+    assert len(tries) == 1
+    monkeypatch.setattr(rhc.RobinhoodConnector, "_failed_at", 0.0)
+    monkeypatch.setattr(rh, "login", lambda *a, **k: {"access_token": "x"})
+    assert conn._login() is rh and rhc.RobinhoodConnector._logged_in is True
+    monkeypatch.setattr(rhc.RobinhoodConnector, "_logged_in", False)
+
+
+def test_schwab_expired_refresh_token_says_to_reconnect(monkeypatch):
+    from hub.connectors import schwab
+
+    class OAuthError(Exception):
+        pass
+
+    def boom(self, interactive=False):
+        raise OAuthError("unsupported_token_type: Refresh token is invalid, expired or revoked")
+    monkeypatch.setattr(schwab.SchwabConnector, "client", boom)
+    with pytest.raises(RuntimeError, match="Reconnect it in Connect accounts"):
+        schwab.SchwabConnector().accounts()
 
 
 def test_side_income_profile_is_per_user():

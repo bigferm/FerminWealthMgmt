@@ -33,7 +33,10 @@ def _pull(c: Connector):
     try:
         with ThreadPoolExecutor(max_workers=2) as pool:  # balances and transactions side by side
             acc, txn = pool.submit(c.accounts), pool.submit(c.transactions)
-            return acc.result(), txn.result(), None
+            got = acc.result(), txn.result()
+        # a source can be partly down (one bank needing a fresh login): keep what loaded, still report the rest
+        problems = getattr(c, "problems", None)
+        return got[0], got[1], (f"{c.name}: " + "; ".join(problems)) if problems else None
     except Exception as exc:  # one broken source should not blank the dashboard
         log.exception("connector %s failed", c.name)
         return [], [], f"{c.name}: {exc}"

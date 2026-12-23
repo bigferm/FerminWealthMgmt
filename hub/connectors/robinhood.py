@@ -6,6 +6,7 @@ Read-only use (positions, balances) is what this connector does; it never places
 Connect it from the Connections screen (see hub/connect.py for the login + 2FA flow).
 """
 import json
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from .. import db, secrets
@@ -14,9 +15,13 @@ from .base import Account, Connector, Holding
 INSTRUMENT_KEY = "robinhood_instruments"
 
 
+RETRY_AFTER = 15 * 60  # seconds to leave a failed login alone: each attempt can push a new approval to the phone
+
+
 class RobinhoodConnector(Connector):
     name = "Robinhood"
     _logged_in = False
+    _failed_at = 0.0
 
     def available(self) -> bool:
         return bool(secrets.get("ROBINHOOD_USERNAME") and secrets.get("ROBINHOOD_CONNECTED") == "1")
@@ -25,13 +30,23 @@ class RobinhoodConnector(Connector):
         import robin_stocks.robinhood as rh  # pip install robin-stocks
 
         if not RobinhoodConnector._logged_in:
+            wait = RobinhoodConnector._failed_at + RETRY_AFTER - time.monotonic()
+            if wait > 0:
+                raise RuntimeError(f"Robinhood sign-in isn't approved yet. Approve it in the Robinhood app, "
+                                   f"or reconnect in Connect accounts (next try in {int(wait // 60) + 1} min)")
             import robin_stocks.robinhood.authentication as auth
 
             def no_prompt(*_):
                 raise RuntimeError("Robinhood wants you to sign in again: open Connect accounts")
             auth.input = no_prompt  # never block a background refresh waiting on a terminal
             # reuses the session cached at connect time; only re-prompts if Robinhood expired it
-            rh.login(secrets.get("ROBINHOOD_USERNAME"), secrets.get("ROBINHOOD_PASSWORD"), store_session=True)
+            result = rh.login(secrets.get("ROBINHOOD_USERNAME"), secrets.get("ROBINHOOD_PASSWORD"), store_session=True)
+            # robin_stocks prints the failure and returns None instead of raising, so check the result:
+            # remembering a failed login as "logged in" made every later call fail until the app restarted
+            if not (result or {}).get("access_token"):
+                RobinhoodConnector._failed_at = time.monotonic()
+                raise RuntimeError("Robinhood didn't sign in. Approve the sign-in in the Robinhood app, "
+                                   "or reconnect in Connect accounts")
             RobinhoodConnector._logged_in = True
         return rh
 
