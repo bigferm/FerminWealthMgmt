@@ -244,6 +244,31 @@ def _demo_history(symbol: str, period: str) -> list[dict]:
              "volume": int(1e6 * (1 + abs(math.sin(i)))) } for i in range(days)]
 
 
+@ttl_cache(300)
+def daily(symbols: tuple[str, ...], start: str) -> dict[str, dict]:
+    """{symbol: {date: open, close, div, split}} since start, split-adjusted. Never sample prices: it raises
+    when Yahoo can't be reached and leaves out symbols Yahoo has nothing for."""
+    yf = _yf()
+    if not yf:
+        raise RuntimeError("live prices are off")
+    with _fetch_lock:
+        data = yf.download(list(symbols), start=start, interval="1d", progress=False, auto_adjust=False,
+                           actions=True, group_by="ticker", threads=True)
+    out = {}
+    for sym in symbols:
+        try:
+            df = data[sym].dropna(subset=["Open", "Close"])
+        except KeyError:
+            continue
+        if len(df):
+            out[sym] = {i.strftime("%Y-%m-%d"): {"open": float(r["Open"]), "close": float(r["Close"]),
+                                                 "div": float(r.get("Dividends") or 0), "split": float(r.get("Stock Splits") or 0)}
+                        for i, r in df.fillna(0).iterrows()}
+    if "SPY" in symbols and "SPY" not in out:
+        raise RuntimeError("Yahoo Finance didn't answer")
+    return out
+
+
 def screener_rows() -> list[dict]:
     rows = quotes(tuple(UNIVERSE))
     for r in rows:

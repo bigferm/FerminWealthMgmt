@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from fastapi.staticfiles import StaticFiles
 
-from . import advisor, config, connect, connectors, db, filings, forecast, portfolio, rebalance, scheduler, updater, workflows
+from . import advisor, config, connect, connectors, db, filings, forecast, picks, portfolio, rebalance, scheduler, updater, workflows
 from .connectors import rh_snapshot
 from .agents.researchers import AGENTS, DESK_CARD, DESK_KEY, PROFILE_KEY, status as agent_status
 from .market import news, quotes
@@ -231,6 +231,25 @@ def api_run_agent(agent: str):
         raise HTTPException(404, "unknown agent")
     threading.Thread(target=AGENTS[agent].run, daemon=True).start()
     return {"started": agent}
+
+
+class Trades(BaseModel):
+    trades: list[dict]
+
+
+@app.get("/api/picks")
+def api_picks():
+    """The AI's picks against the same dollars in SPY (see hub/picks.py)."""
+    return picks.score()
+
+
+@app.post("/api/picks")
+def api_add_picks(body: Trades):
+    """Log paper picks, or real trades already filled at a broker. Append-only; places no orders."""
+    try:
+        return {"added": picks.add(body.trades)}
+    except (KeyError, TypeError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 class WorkflowRun(BaseModel):

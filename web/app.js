@@ -52,10 +52,10 @@ const CHAPTERS = [
   { key: "markets", n: "VI", name: "Markets", line: "How the market is moving" },
   { key: "research", n: "VII", name: "Research", line: "What your agents found" },
 ];
-const CHAPTER_OF = { screener: "markets", wire: "markets", filings: "markets", accounts: null };
+const CHAPTER_OF = { screener: "markets", wire: "markets", filings: "markets", scoreboard: "research", accounts: null };
 // old addresses still land somewhere sensible
 const ALIAS = { overview: "holdings", portfolio: "holdings", cashflow: "cash", forecast: "future", news: "wire", settings: "accounts" };
-const TITLES = { nexus: "Now", moves: "Moves", holdings: "Holdings", cash: "Cash", future: "Future", markets: "Markets", screener: "Markets", wire: "Markets", filings: "Markets", research: "Research", accounts: "Accounts" };
+const TITLES = { nexus: "Now", moves: "Moves", holdings: "Holdings", cash: "Cash", future: "Future", markets: "Markets", screener: "Markets", wire: "Markets", filings: "Markets", research: "Research", scoreboard: "Research", accounts: "Accounts" };
 const chapterOf = v => CHAPTERS.find(c => c.key === (v in CHAPTER_OF ? CHAPTER_OF[v] : v)) || null;
 const AGENTS = { investing: "Investing", hustle: "Side income", brief: "Market brief", workflows: "Workflows" };
 
@@ -190,7 +190,8 @@ function placeBead() {
 const COMMANDS = { NEWS: "wire", N: "wire", WIRE: "wire", SCREEN: "screener", EQS: "screener", PORT: "holdings", PF: "holdings", HOLD: "holdings",
   MKT: "markets", WEI: "markets", NEXUS: "nexus", NOW: "nexus", TREE: "nexus", HOME: "nexus", RES: "research", AI: "research", CASH: "cash",
   CONN: "accounts", CONNECT: "accounts", LINK: "accounts", ACCOUNTS: "accounts", FC: "future", FORECAST: "future", FUTURE: "future", WHATIF: "future", WI: "future",
-  MOVES: "moves", MOVE: "moves", ADVICE: "moves", KEEP: "moves", OVERLAP: "moves", EXPOSURE: "moves", FA: "filings", "10K": "filings", "10-K": "filings" };
+  MOVES: "moves", MOVE: "moves", ADVICE: "moves", KEEP: "moves", OVERLAP: "moves", EXPOSURE: "moves", FA: "filings", "10K": "filings", "10-K": "filings",
+  SCORE: "scoreboard", SCOREBOARD: "scoreboard", PICKS: "scoreboard" };
 
 $("#cmd").addEventListener("submit", e => {
   e.preventDefault();
@@ -842,7 +843,9 @@ function drawWhatifLog(root = document) {
 }
 
 // V. Markets: Today, Screener and Wire are tabs of one chapter
-const marketTabs = sel => `<nav class="tabs subnav" id="mk-tabs" aria-label="Markets">${[["markets", "Today"], ["screener", "Screener"], ["filings", "10-K"], ["wire", "Wire"]].map(([k, l]) => `<a href="#${k}" data-view="${k}" data-fk="mk:${k}" ${k === sel ? 'aria-selected="true"' : 'aria-selected="false"'}><span class="lbl">${l}</span></a>`).join("")}<i class="filament" aria-hidden="true"></i></nav>`;
+const subnav = (id, label, items) => sel => `<nav class="tabs subnav" id="${id}-tabs" aria-label="${label}">${items.map(([k, l]) => `<a href="#${k}" data-view="${k}" data-fk="${id}:${k}" ${k === sel ? 'aria-selected="true"' : 'aria-selected="false"'}><span class="lbl">${l}</span></a>`).join("")}<i class="filament" aria-hidden="true"></i></nav>`;
+const marketTabs = subnav("mk", "Markets", [["markets", "Today"], ["screener", "Screener"], ["filings", "10-K"], ["wire", "Wire"]]);
+const researchTabs = subnav("rs", "Research", [["research", "Desk"], ["scoreboard", "AI vs SPY"]]);
 
 views.markets = async (root) => {
   const [idx, wl, heat, mv] = await Promise.all([api("/api/market/indices"), opt(api("/api/market/watchlist")), opt(api("/api/market/heatmap")), opt(moves(), { moves: [] })]);
@@ -1037,6 +1040,7 @@ views.research = async (root) => {
   const label = k => AGENTS[k] || res.agents.find(a => a.key === k)?.label || k;
   root.innerHTML = `
     ${vhead("research", { sub: setup ? "The agents are off until Claude is signed in." : `${res.notes.length} notes. Agents run on a schedule while the app is open.` })}
+    ${researchTabs("research")}
     ${setup ? section("Turn on the research agents", `<p class="muted">The agents use Claude to research the web. Sign in once in Git Bash, then restart the app:</p><div class="code">ant auth login</div>
       <p class="muted">Or put <span class="code-in">ANTHROPIC_API_KEY</span> in Ferminal's .env file.</p>`, { id: "setup-h" }) : ""}
     ${wfs.length ? section("Workflows", `<p class="muted wf-lede">Analyst playbooks from Claude for Financial Services, run on your holdings when you ask. A report takes a few minutes and lands in the notes below.</p>
@@ -1083,6 +1087,43 @@ views.research = async (root) => {
     await api(`/api/research/notes/${b.dataset.pin}/pin?pinned=${b.dataset.on !== "true"}`, { method: "POST" }).catch(() => {});
     render();
   }));
+};
+
+// VII. Research, AI vs SPY: each pick against the same dollars in SPY from the same moment
+const lead = v => Math.abs(v) < 0.005 ? "level with SPY" : `<span class="num ${dir(v)}">${money(Math.abs(v))}</span> ${v > 0 ? "ahead of" : "behind"} SPY`;
+const monthDay = d => new Date(d + "T12:00").toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const PICK_STATUS = { open: "Held", trimmed: "Partly sold", sold: "Sold", pending: "Fills at the next open", "no price": "No price found" };
+
+views.scoreboard = async (root) => {
+  const res = await api("/api/picks");
+  const f = state.sbKind || (res.real.picks.length ? "real" : "paper"), b = res[f], now = b.history.at(-1);
+  const gap = now ? now.ai - now.spy : 0;
+  root.innerHTML = `
+    ${vhead("scoreboard", { finding: now ? `The AI's ${f === "real" ? "real-money" : "paper"} picks are ${lead(gap)}.` : "",
+      sub: now ? `${b.history.length} trading day${b.history.length === 1 ? "" : "s"} so far.${b.history.length < 252 ? " Under a year, luck decides most of this." : ""}` : "Every AI pick, against the same dollars in SPY from the same moment." })}
+    ${researchTabs("scoreboard")}
+    ${tabs("sb-kind", [{ key: "real", label: "Real money", count: res.real.picks.length }, { key: "paper", label: "On paper", count: res.paper.picks.length }], f, "Which picks")}
+    ${res.error ? blockError("prices", res.error) : ""}
+    ${now ? `<div class="figures" aria-label="Score">
+      <div class="fig"><div class="fig-l">AI picks</div><div class="fig-v num ${dir(now.ai)}">${smoney(now.ai)}</div><div class="fig-d">gain, dividends included</div></div>
+      <div class="fig"><div class="fig-l">Same dollars in SPY</div><div class="fig-v num ${dir(now.spy)}">${smoney(now.spy)}</div><div class="fig-d">bought and sold at the same times</div></div>
+      <div class="fig"><div class="fig-l">Picks ahead of SPY</div><div class="fig-v num">${b.ahead}<span class="muted"> of ${b.scored}</span></div><div class="fig-d">by at least 0.1%</div></div></div>
+    ${b.history.length > 1 ? section("Gain over time", '<div id="sb-chart"></div><div id="sb-legend"></div>', { id: "sb-c", cls: "wide", meta: `Since ${esc(b.history[0].date)}` }) : ""}` : ""}
+    ${b.picks.length ? section("Every pick", `<div class="table-wrap"><table class="rt verdicts"><thead><tr><th>Stock</th><th class="n">Bought at</th><th class="n">Amount</th><th class="n">Pick</th><th class="n">SPY</th><th class="n">Lead</th><th>Why</th></tr></thead><tbody>
+      ${b.picks.map(p => `<tr><td><button type="button" class="btn text" data-sym="${esc(p.symbol)}">${esc(p.symbol)}</button><div class="muted">${esc(PICK_STATUS[p.status])}</div></td>
+        ${p.gain == null ? `<td class="n">${dash}</td>`.repeat(5) : `<td class="n num">${price(p.price)}<div class="muted">${monthDay(p.day)}</div></td><td class="n num">${money(p.dollars)}</td>
+        <td class="n num ${dir(p.gain)}">${spct(p.gain_pct)}</td><td class="n num ${dir(p.spy_gain)}">${spct(p.spy_pct)}</td><td class="n num ${dir(p.gain - p.spy_gain)}">${smoney(p.gain - p.spy_gain)}</td>`}
+        <td class="why">${md(p.reason || "No reason was recorded.")}${p.sold_reason ? `<div class="muted">Sold: ${esc(p.sold_reason)}</div>` : ""}</td></tr>`).join("")}</tbody></table></div>`, { id: "sb-p", cls: "wide", meta: "Newest first. Picks can't be edited or removed" })
+      : `<div class="empty">${f === "paper" ? "No paper picks yet. Ask Claude for a stock pick, or turn on the Investing agent, and each one is logged here." : "No real trades by the AI logged yet."}</div>`}
+    <p class="disclaimer">${f === "paper" ? "Each paper pick is $100, bought at the first market open after it is logged." : "Only trades the AI placed; what you bought yourself and idle cash are left out."} Research, not advice.</p>
+    ${onward("scoreboard")}`;
+  const box = $("#sb-chart", root);
+  if (box) {
+    const h = b.history, all = h.flatMap(d => [d.ai, d.spy]);
+    const lg = Charts.line(box, { labels: h.map(d => monthDay(d.date)), series: [{ name: "AI picks", values: h.map(d => d.ai) }, { name: "Same dollars in SPY", values: h.map(d => d.spy), colour: "var(--smoke)", dash: true }], format: v => smoney(v), tickFormat: v => money(v, 0), height: 260, endLabel: true, min: Math.min(0, ...all), xAt: narrow.matches ? [0, h.length - 1] : fiveDates(h.length) });
+    if (lg.legend) $("#sb-legend", root).appendChild(lg.legend);
+  }
+  root.querySelectorAll("#sb-kind [data-tab]").forEach(t => t.addEventListener("click", () => { state.sbKind = t.dataset.tab; render(); }));
 };
 
 // Accounts: outside the journey

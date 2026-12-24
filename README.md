@@ -80,6 +80,16 @@ For research around the clock, leave the app open, or install with `-Autostart` 
 
 Claude Code, with its read-only Robinhood connection, can leave notes in Research. It reads `GET /api/moves` as knowledge, researches with Robinhood quotes, fundamentals, analyst ratings and earnings dates, then posts to `POST /api/research/notes` (JSON `title`, `body`, optional `tags`, and `alert: true` for something that needs a look). The note shows under **Robinhood desk** in Research, and alerts put an unread count beside Research in the reel until you open it. Same local-only rules as every write (127.0.0.1, `X-Hub: 1` header). Nothing here places trades.
 
+### AI vs SPY
+
+Research has a second tab that scores every pick the AI makes against the same dollars put in SPY at the same moment, dividends included. Picks can't be edited or removed. The Investing agent logs its own paper picks; a Claude Code session logs one with `POST /api/picks` (header `X-Hub: 1`):
+
+```json
+{"trades": [{"symbol": "MSFT", "side": "buy", "reason": "Why it should beat SPY"}]}
+```
+
+A paper pick is $100, filled at the first market open after it is logged; `"side": "sell"` closes it. Trades the AI really placed go in with `"paper": false` plus the broker's order id as `ref`, `at` (ISO time with zone), `quantity`, `price` and `spy_price` (SPY at that minute). Nothing here places trades.
+
 ## Market data
 
 Quotes, history and the screener come from Yahoo Finance via `yfinance` (free, delayed). If it can't be reached, Ferminal falls back to sample prices and labels them as sample. Edit `WATCHLIST` in `.env`.

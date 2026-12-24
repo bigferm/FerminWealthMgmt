@@ -14,11 +14,11 @@ from pathlib import Path
 from . import db
 from .agents import llm
 from .agents.researchers import DESK, WRITING, _portfolio_context
+from .picks import TICKER
 
 log = logging.getLogger(__name__)
 PLAYBOOKS = Path(__file__).parent / "playbooks"
 AGENT = "workflows"  # notes from workflows file under this agent key
-TICKER = re.compile(r"^[A-Z][A-Z0-9.\-]{0,9}$")
 
 # key: (label, playbook, input kind, what it does, the ask)
 WORKFLOWS = {

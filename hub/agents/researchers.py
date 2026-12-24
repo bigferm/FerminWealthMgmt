@@ -1,12 +1,14 @@
 """The always-on research desk. Each agent runs on a schedule and files notes to the database."""
 import logging
+import re
 from datetime import date
 
-from .. import config, db
+from .. import config, db, picks
 from ..market import news, quotes
 from . import llm
 
 log = logging.getLogger(__name__)
+PICK_LINE = re.compile(r"^\W*(Pick|Close): *\W*([A-Z][A-Z0-9.\-]{0,9})\b", re.M)
 
 DESK = (
     "You are part of a private research desk for one individual investor. Use web search for anything "
@@ -50,6 +52,9 @@ class Agent:
     def demo_notes(self) -> list[tuple[str, str]]:
         return []
 
+    def filed(self, body: str) -> None:
+        """Called with each section once it is saved as a note."""
+
     def run(self) -> int:
         try:
             if llm.has_credentials():
@@ -68,6 +73,7 @@ class Agent:
                     tags = [t.strip() for t in lines[-1][5:].split(",") if t.strip()]
                     body = "\n".join(lines[:-1]).strip()
                 db.add_note(self.key, title, body, tags)
+                self.filed(body)
             db.record_run(self.key, "ok", f"{len(sections)} notes, {mode}")
             return len(sections)
         except Exception as exc:
@@ -86,7 +92,19 @@ class InvestingAgent(Agent):
                 "Research and write: (1) one or two long-term (3-10 year) investment ideas with a thesis, "
                 "valuation context and what would break the thesis; (2) any concentration or rebalancing "
                 "concern in my portfolio, checking Ferminal's moves above and saying where you disagree; (3) one fund or stock that "
-                "fills the biggest exposure gap named above, with its ticker and expense ratio.")
+                "fills the biggest exposure gap named above, with its ticker and expense ratio.\n"
+                "Ferminal scores your picks on paper against the same dollars in SPY. Open paper picks: "
+                f"{', '.join(sorted(picks.open_paper())) or 'none'}. If one idea is strong enough that you expect it to beat SPY "
+                "over years, add a line 'Pick: TICKER' to its section, at most one per report; most reports should have none. "
+                "If an open pick's thesis has broken, write a section saying why with a line 'Close: TICKER'.")
+
+    def filed(self, body: str) -> None:
+        if llm.has_credentials():  # sample notes never reach the scoreboard
+            for verb, sym in PICK_LINE.findall(body):
+                try:
+                    picks.add([{"symbol": sym, "side": "buy" if verb == "Pick" else "sell", "reason": body}])
+                except ValueError as exc:
+                    log.info("pick not logged: %s", exc)
 
     def demo_notes(self):
         return [

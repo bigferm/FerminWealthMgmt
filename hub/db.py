@@ -31,6 +31,18 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     status TEXT,
     message TEXT
 );
+CREATE TABLE IF NOT EXISTS ai_picks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ref TEXT UNIQUE,
+    at TEXT NOT NULL,
+    side TEXT NOT NULL,
+    symbol TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    paper INTEGER NOT NULL,
+    quantity REAL,
+    price REAL,
+    spy_price REAL
+);
 """
 
 
@@ -159,3 +171,17 @@ def runs() -> dict[str, dict]:
     with connect() as c:
         rows = c.execute("SELECT * FROM agent_runs").fetchall()
     return {r["agent"]: dict(r) for r in rows}
+
+
+def add_picks(rows: list[tuple]) -> int:
+    """Append to the AI's trade ledger (hub/picks.py). A real trade logged twice is kept once, by ref."""
+    with _lock, connect() as c:
+        before = c.total_changes
+        c.executemany("INSERT INTO ai_picks (ref, at, side, symbol, reason, paper, quantity, price, spy_price) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(ref) DO NOTHING", rows)
+        return c.total_changes - before
+
+
+def picks() -> list[dict]:
+    with connect() as c:
+        return [dict(r) for r in c.execute("SELECT * FROM ai_picks ORDER BY datetime(at), id")]
